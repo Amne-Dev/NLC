@@ -12,6 +12,16 @@ interface Env extends ProviderConfig, SocialEnv {
 type Data = Record<string, any>;
 const now = () => Math.floor(Date.now() / 1000);
 const secret = () => crypto.randomUUID() + crypto.randomUUID();
+function tagSuffix(): string {
+  // Accept only the 10,000 representable values, each with equal probability.
+  const samples = new Uint16Array(16);
+  for (;;) {
+    crypto.getRandomValues(samples);
+    for (const sample of samples) {
+      if (sample < 10000) return String(sample).padStart(4, "0");
+    }
+  }
+}
 async function hash(s: string) {
   return Array.from(
     new Uint8Array(
@@ -229,13 +239,7 @@ export class Hub extends DurableObject<Env> {
       "Use 3–16 letters, numbers or underscores.",
     );
     for (let i = 0; i < 64; i++) {
-      const tag =
-        name +
-        "#" +
-        String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(
-          4,
-          "0",
-        );
+      const tag = name + "#" + tagSuffix();
       if (!this.one("SELECT id FROM users WHERE tag=?", tag)) return tag;
     }
     throw new RangeError("Choose another name.");
@@ -578,6 +582,7 @@ export class Hub extends DurableObject<Env> {
       } else if (key === "contact") {
         check(
           typeof b.peer === "string" &&
+            /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(b.peer) &&
             this.peers(id).includes(b.peer) &&
             [
               "chat",
@@ -591,9 +596,12 @@ export class Hub extends DurableObject<Env> {
             ].includes(b.field) &&
             typeof v === "boolean",
         );
-        prefs.contacts ??= {};
-        prefs.contacts[b.peer] ??= {};
-        prefs.contacts[b.peer][b.field] = v;
+        const contacts = prefs.contacts ?? {};
+        const previous = Object.hasOwn(contacts, b.peer) ? contacts[b.peer] : {};
+        prefs.contacts = {
+          ...contacts,
+          [b.peer]: { ...previous, [b.field]: v },
+        };
         if (b.field === "chat" && !v) this.social.unlink(id, b.peer);
       } else if (key === "exception") {
         check(

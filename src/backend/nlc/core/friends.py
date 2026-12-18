@@ -145,11 +145,45 @@ class Game:
         return True
 
 
+def _service_origin():
+    raw = os.getenv(
+        "NLC_FRIENDS_URL", "https://nlc-friends.aboumazoued.workers.dev"
+    ).rstrip("/")
+    # Only public origins may participate in storage identifiers or requests.
+    # Leave Friends unavailable on a bad override without blocking launcher startup.
+    try:
+        parsed = urlparse(raw)
+        if (
+            not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or raw != f"{parsed.scheme}://{parsed.netloc}"
+            or "\\" in parsed.netloc
+            or any(c.isspace() for c in raw)
+            or parsed.port == 0
+        ):
+            return ""
+        if parsed.scheme == "https" or (
+            parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost")
+        ):
+            return raw
+    except ValueError:
+        pass
+    return ""
+
+
+def _keyring_account(path, origin):
+    # Public account label, never a password or encryption key. Keep the exact
+    # legacy bytes so existing OS keyring entries and cached identities resolve.
+    label = hashlib.sha256(usedforsecurity=False)
+    label.update(str(path.resolve()).encode("utf-8"))
+    label.update(origin.encode("utf-8"))
+    return label.hexdigest()
+
+
 class Friends:
     def __init__(self, directory, emit, config, launch, save, clipboard):
-        self.url = os.getenv(
-            "NLC_FRIENDS_URL", "https://nlc-friends.aboumazoued.workers.dev"
-        ).rstrip("/")
+        self.url = _service_origin()
         self.emit, self.config, self.launch, self.save, self.clipboard = (
             emit,
             config,
@@ -158,9 +192,7 @@ class Friends:
             clipboard,
         )
         self.path = Path(directory) / "friends.json"
-        self.key = hashlib.sha256(
-            (str(self.path.resolve()) + self.url).encode()
-        ).hexdigest()
+        self.keyring_account = _keyring_account(self.path, self.url)
         self.lock = threading.RLock()
         self.auth = threading.RLock()
         self.games = {}
@@ -184,7 +216,7 @@ class Friends:
         self.cache = {}
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            if data.get("key") == self.key:
+            if data.get("key") == self.keyring_account:
                 self.cache = data
                 self.known = data.get("known", {})
                 self.snapshot = data.get("snapshot", {})
@@ -197,8 +229,9 @@ class Friends:
         import keyring
 
         if data is None:
-            return json.loads(keyring.get_password("NLC Friends", self.key) or "{}")
-        keyring.set_password("NLC Friends", self.key, json.dumps(data))
+            entry = keyring.get_password("NLC Friends", self.keyring_account)
+            return json.loads(entry or "{}")
+        keyring.set_password("NLC Friends", self.keyring_account, json.dumps(data))
 
     def persist(self):
         with self.lock:
@@ -210,7 +243,7 @@ class Friends:
             self.path.parent.mkdir(exist_ok=True, parents=True)
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(
-                json.dumps({"key": self.key, "known": self.known, "snapshot": snap}),
+                json.dumps({"key": self.keyring_account, "known": self.known, "snapshot": snap}),
                 encoding="utf-8",
             )
             tmp.replace(self.path)
@@ -220,10 +253,7 @@ class Friends:
 
     def request(self, op, **body):
         import requests
-        parsed = urlparse(self.url)
-        if parsed.scheme != "https" and not (
-            parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost")
-        ):
+        if not self.url:
             raise ValueError("Friends service is not configured.")
         if not self.approved or self.retired:
             raise ValueError("Social consent required.")

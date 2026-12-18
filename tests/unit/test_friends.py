@@ -302,8 +302,8 @@ def test_legacy_identity_migrates_after_consent(tmp_path, monkeypatch):
 
     def store(client, data=None):
         if data is not None:
-            registry[client.key] = data.copy()
-        return registry.get(client.key, {}).copy()
+            registry[client.keyring_account] = data.copy()
+        return registry.get(client.keyring_account, {}).copy()
 
     monkeypatch.setattr(friends.Friends, "store", store)
     old = friends.Friends(tmp_path, None, dict, None, None, None)
@@ -520,3 +520,27 @@ def test_profile_identity_change_limit_survives_restart(tmp_path, monkeypatch):
     assert router.data["choices"][router.profile]["id"] == "first"
     router.choose("shared")
     assert "seven days" in events[-1]["error"]
+
+
+def test_keyring_account_matches_existing_cache(tmp_path, monkeypatch):
+    import hashlib
+    import json
+
+    origin = "https://friends.example.org"
+    monkeypatch.setenv("NLC_FRIENDS_URL", origin + "/")
+    path = tmp_path / "friends.json"
+    legacy = hashlib.sha256((str(path.resolve()) + origin).encode()).hexdigest()
+    path.write_text(json.dumps({"key": legacy, "known": {"id": "Alex"}}))
+    client = friends.Friends(tmp_path, None, dict, None, None, None)
+    assert client.keyring_account == legacy
+    assert client.enabled and client.known == {"id": "Alex"}
+
+
+@pytest.mark.parametrize("origin", [
+    "https://user:pass@example.org", "https://example.org/?token=value",
+    "https://example.org/path", "https://example.org#fragment", "http://example.org",
+    "https://example.org:invalid", "https://example.org:0", "https://bad host",
+])
+def test_friends_rejects_non_public_origins(monkeypatch, origin):
+    monkeypatch.setenv("NLC_FRIENDS_URL", origin)
+    assert friends._service_origin() == ""

@@ -85,6 +85,16 @@ test("identity, refresh, relationships, join revocation, block and recovery", as
   await until(() => b.state.rows[0]?.kind === "received");
   await call(b, "accept", { id: a.uid });
   await until(() => a.state.rows[0]?.kind === "friend");
+  const contact = (peer, field, value) =>
+    call(a, "prefs", { key: "contact", peer, field, value });
+  for (const unsafe of ["__proto__", "constructor", "prototype"]) {
+    assert.ok((await contact(unsafe, "muted", true)).error);
+    assert.ok((await contact(b.uid, unsafe, true)).error);
+  }
+  assert.ok(!(await contact(b.uid, "muted", true)).error);
+  assert.ok(!(await contact(b.uid, "preview", false)).error);
+  await until(() => a.state.prefs.contacts?.[b.uid]?.preview === false);
+  assert.equal(a.state.prefs.contacts[b.uid].muted, true);
   const bundle = {
     curve: "a".repeat(43),
     sign: "b".repeat(43),
