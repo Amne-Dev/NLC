@@ -295,6 +295,7 @@ export component MainWindow inherits Window {
     callback log-filter-changed();
 
     // Onboarding Setup Wizard State
+    in-out property <bool> upgrade-play-choice: false;
     in-out property <bool> onboarding-wizard-open: false;
     in-out property <int> onboarding-wizard-step: 1;
 
@@ -1888,7 +1889,8 @@ export component MainWindow inherits Window {
         head: root.has-active-head ? root.active-head-image : @image-url("../../../icons/icon_offline_monochrome.png");
         installation: root.selected-instance;
         icon: root.selected-instance-icon;
-        initial-server: root.server-mode;
+        upgrade: root.upgrade-play-choice;
+        initial-server: !root.upgrade-play-choice && root.server-mode;
         initial-motion: root.smooth-animations;
         initial-performance: root.low-memory;
         initial-theme: root.selected-theme;
@@ -1903,7 +1905,7 @@ export component MainWindow inherits Window {
         }
         preview(name, hex) => { root.preview-onboarding(name, hex); }
         complete(server, name, hex, motion, performance) => {
-            if !root.onboarding-saving && root.accounts.length > 0 {
+            if !root.onboarding-saving && (root.upgrade-play-choice || root.accounts.length > 0) {
                 root.onboarding-saving = true;
                 root.onboarding-error = "";
                 root.complete-onboarding(server, name, hex, motion, performance);

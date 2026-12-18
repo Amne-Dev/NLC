@@ -817,6 +817,8 @@ pub struct AgentClient {
     event_tx: broadcast::Sender<RpcEvent>,
     is_alive: Arc<AtomicBool>,
     child_handle: Arc<Mutex<Option<Child>>>,
+    #[cfg(test)]
+    _test_home: Arc<tempfile::TempDir>,
 }
 
 impl AgentClient {
@@ -849,6 +851,23 @@ impl AgentClient {
 
         let found_agent = agent_candidates.into_iter().find(|p| p.is_file());
 
+        // IPC tests write settings, profiles and addons. Isolate each agent,
+        // including concurrent tests, without changing the parent environment.
+        #[cfg(test)]
+        let test_home = Arc::new(tempfile::tempdir()?);
+        #[cfg(test)]
+        let isolate = |cmd: &mut Command| {
+            let home = test_home.path();
+            cmd.env("HOME", home)
+                .env("USERPROFILE", home)
+                .env("APPDATA", home)
+                .env("LOCALAPPDATA", home)
+                .env("XDG_CONFIG_HOME", home.join("config"))
+                .env("XDG_CACHE_HOME", home.join("cache"))
+                .env("XDG_DATA_HOME", home.join("data"))
+                .kill_on_drop(true);
+        };
+
         let mut child: Child = if let Some(ref agent_bin) = found_agent {
             println!("[NLC-Rust] Spawning packaged agent backend at: {:?}", agent_bin);
             let mut cmd = Command::new(agent_bin);
@@ -860,6 +879,8 @@ impl AgentClient {
             {
                 cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
             }
+            #[cfg(test)]
+            isolate(&mut cmd);
             cmd.spawn()?
         } else {
             let mut resolved_root = project_root.clone();
@@ -914,6 +935,8 @@ impl AgentClient {
             {
                 cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
             }
+            #[cfg(test)]
+            isolate(&mut cmd);
             cmd.spawn()?
         };
 
@@ -1073,6 +1096,8 @@ impl AgentClient {
             event_tx,
             is_alive,
             child_handle,
+            #[cfg(test)]
+            _test_home: test_home,
         })
     }
 

@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- After updating, preview both Play screens and choose whether to keep Classic or switch to Server Mode.
 - Launch directly into a saved server or keep the classic Play screen. Choose a list or grid, adjust the column count, and see the installation, player count and friends you can join on each card.
 - Browse an optional server directory refreshed once a day. Launch a server immediately or bookmark it. Hold Alt while launching to choose a different installation.
 - Create a Friends ID, link Microsoft or Ely.by accounts, and manage availability and custom status from the sidebar. Server sharing starts off and supports per-server exceptions.

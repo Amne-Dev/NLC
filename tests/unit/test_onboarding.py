@@ -119,3 +119,22 @@ def test_restart_guard(monkeypatch):
     for phase in ("downloading", "verifying", "installing"):
         updater.phase = phase
         assert not agent.handle_restart_available()["available"]
+
+
+@pytest.mark.parametrize("mode", ["Classic Mode", "Server Mode"])
+def test_upgrade_play_choice_persists_without_replaying_setup(setup_config, mode):
+    cfg = setup_config.load()
+    cfg.update(first_run_completed=True, theme_id="Nord Frost",
+               performance_preset="performance", animations_enabled=False)
+    assert setup_config.save(cfg)
+    before = agent.handle_config_get()["data"]
+    assert not before.get("play_style_chosen")
+    result = agent.handle_config_set({"updates": {
+        "launch_interface": mode, "play_style_chosen": True,
+    }})
+    assert result["success"]
+    saved = agent.handle_config_get()["data"]
+    assert saved["play_style_chosen"] is True
+    assert saved["launch_interface"] == mode
+    for field in ("first_run_completed", "profiles", "theme_id", "performance_preset", "animations_enabled"):
+        assert saved[field] == before[field]

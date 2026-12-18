@@ -2765,6 +2765,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             main_window.set_is_launching(true);
             main_window.set_launch_progress(27.0);
             main_window.set_launch_log_text("Downloading assets (27/100)...".into());
+        } else if tab_name == "Upgrade-Play" {
+            main_window.set_current_tab("Play".into());
+            main_window.set_upgrade_play_choice(true);
+            main_window.set_onboarding_wizard_open(true);
+            wait_ms = 1000;
         } else if tab_name == "Onboarding" || tab_name.starts_with("Onboarding-Step") {
             main_window.set_onboarding_wizard_open(true);
             main_window.set_onboarding_wizard_step(match tab_name.as_str() { "Onboarding-Step4" => 4, "Onboarding-Step3" => 3, "Onboarding-Step2" => 2, _ => 1 });
@@ -3735,7 +3740,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(w) = win_weak_inner.upgrade() {
                         sync_settings_to_ui(&cfg_clone, &w);
-                        if !first_run_completed {
+                        let upgrade = first_run_completed
+                            && cfg_clone.extra.get("play_style_chosen").and_then(|v| v.as_bool()) != Some(true);
+                        if !first_run_completed || upgrade {
+                            w.set_upgrade_play_choice(upgrade);
                             w.set_onboarding_wizard_step(1);
                             w.set_onboarding_wizard_open(true);
                         } else if w.get_accounts().row_count() == 0 {
@@ -6622,6 +6630,7 @@ fn apply_mod_filter(
     let setup_runtime = rt.clone();
     main_window.on_complete_onboarding(move |server, theme, accent, motion, performance| {
         let Some(current) = setup_window.upgrade() else { return };
+        let upgrade = current.get_upgrade_play_choice();
         let previous_preset = current.get_low_memory();
         let walking = current.get_enable_walking_mobs();
         let agent = setup_agent.clone();
@@ -6630,17 +6639,23 @@ fn apply_mod_filter(
         let accent = accent.to_string();
         setup_runtime.spawn(async move {
             let saved = if let Some(agent) = agent {
-                matches!(agent.set_config(serde_json::json!({
-                    "first_run_completed": true,
-                    "launch_interface": if server { "Server Mode" } else { "Classic Mode" },
-                    "theme_id": theme,
-                    "theme": theme,
-                    "custom_accent": accent,
-                    "custom_hex": accent,
-                    "animations_enabled": motion,
-                    "performance_preset": if performance { "performance" } else { "quality" },
-                    "enable_walking_mobs": if performance != previous_preset { !performance } else { walking },
-                })).await, Ok(response) if response.success == Some(true))
+                let mut updates = if upgrade {
+                    serde_json::json!({})
+                } else {
+                    serde_json::json!({
+                        "first_run_completed": true,
+                        "theme_id": theme,
+                        "theme": theme,
+                        "custom_accent": accent,
+                        "custom_hex": accent,
+                        "animations_enabled": motion,
+                        "performance_preset": if performance { "performance" } else { "quality" },
+                        "enable_walking_mobs": if performance != previous_preset { !performance } else { walking },
+                    })
+                };
+                updates["play_style_chosen"] = true.into();
+                updates["launch_interface"] = if server { "Server Mode" } else { "Classic Mode" }.into();
+                matches!(agent.set_config(updates).await, Ok(response) if response.success == Some(true))
             } else {
                 false
             };
@@ -6649,6 +6664,16 @@ fn apply_mod_filter(
                 w.set_onboarding_saving(false);
                 if !saved {
                     w.set_onboarding_error("Could not save setup. Check your profile and launcher folder, then try again.".into());
+                    return;
+                }
+                if upgrade {
+                    w.set_server_mode(server);
+                    w.global::<Servers>().set_expanded(false);
+                    w.set_onboarding_wizard_open(false);
+                    w.set_upgrade_play_choice(false);
+                    if w.get_accounts().row_count() == 0 {
+                        w.set_add_account_modal_open(true);
+                    }
                     return;
                 }
                 apply_theme_palette(&w, &theme, Some(&accent));

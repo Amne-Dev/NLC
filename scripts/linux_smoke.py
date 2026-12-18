@@ -70,7 +70,7 @@ def check_agent(binary, work, env, live=False):
 
 def check_ui(command, work, env):
     for tab in ("Play", "Locker", "Friends", "Settings", "Modrinth", "Modrinth-Loading",
-                "Onboarding-Step3", "Onboarding-Step4", "Modpacks-Guide"):
+                "Upgrade-Play", "Onboarding-Step3", "Onboarding-Step4", "Modpacks-Guide"):
         png = work / (tab + ".png")
         args = [*command, "--snapshot-tab", tab, png]
         if env.get("HYPRLAND_INSTANCE_SIGNATURE") and tab == "Play":

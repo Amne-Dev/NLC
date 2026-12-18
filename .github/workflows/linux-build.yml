@@ -55,10 +55,11 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pytest pyinstaller
 
-      - name: Frontend Cargo Check & Test
-        run: |
-          cargo check --manifest-path src/frontend/Cargo.toml
-          xvfb-run -a cargo test --locked --manifest-path src/frontend/Cargo.toml -- --test-threads=1
+      - name: Frontend Cargo Check
+        run: cargo check --locked --manifest-path src/frontend/Cargo.toml
+
+      - name: Frontend and agent integration tests
+        run: xvfb-run -a cargo test --locked --manifest-path src/frontend/Cargo.toml -- --test-threads=1
 
       - name: Backend Unit Tests
         run: |

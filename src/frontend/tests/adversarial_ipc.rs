@@ -92,13 +92,22 @@ async fn test_rust_ipc_100_concurrent_requests() {
     );
 }
 
-#[tokio::test]
-async fn test_rust_ipc_concurrency_with_event_stream() {
-    let root = get_project_root();
-    let client = AgentClient::spawn(root)
+async fn mock_launch_client() -> AgentClient {
+    let client = AgentClient::spawn(get_project_root())
         .await
         .expect("AgentClient spawn failed");
+    let saved = client.set_config(json!({
+        "profiles": [{"name": "TestPlayer", "type": "offline"}],
+        "active_profile_index": 0,
+        "rpc_enabled": false
+    })).await.expect("Could not prepare isolated offline profile");
+    assert_eq!(saved.success, Some(true));
+    client
+}
 
+#[tokio::test]
+async fn test_rust_ipc_concurrency_with_event_stream() {
+    let client = mock_launch_client().await;
     let mut event_rx = client.subscribe_events();
 
     // Trigger mock launch to start background event generation
@@ -450,16 +459,7 @@ async fn test_broadcast_channel_overflow_lag_recovery() {
 
 #[tokio::test]
 async fn test_kill_game_and_real_agent_lifecycle() {
-    let repo_root = PathBuf::from("c:/Projects/New-launcher");
-    if !repo_root.join("agent.py").exists() {
-        eprintln!("[TEST] Skipped: repo agent.py not found at expected path");
-        return;
-    }
-
-    let client = AgentClient::spawn(repo_root)
-        .await
-        .expect("Failed to connect to repo agent.py");
-
+    let client = mock_launch_client().await;
     assert!(client.ping().await, "Agent ping should succeed");
 
     let kill_res: Result<Value, IpcError> = client

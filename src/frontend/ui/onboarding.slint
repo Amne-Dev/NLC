@@ -189,6 +189,7 @@ export component OnboardingWizard inherits Rectangle {
     in property <image> head;
     in property <string> installation;
     in property <image> icon;
+    in property <bool> upgrade;
     in property <bool> initial-server;
     in property <bool> initial-motion;
     in property <bool> initial-performance;
@@ -208,16 +209,16 @@ export component OnboardingWizard inherits Rectangle {
     private property <string> accent: initial-accent;
     clip: true;
     private property <bool> compact: self.width < 810px;
-    Image { source: @image-url("../../../wallpapers/Island.png"); image-fit: cover; }
-    Rectangle { background: Theme.main-bg.with-alpha(0.54); }
+    if !root.upgrade: Image { source: @image-url("../../../wallpapers/Island.png"); image-fit: cover; }
+    Rectangle { background: Theme.main-bg.with-alpha(root.upgrade ? 0.76 : 0.54); }
     TouchArea {}
     panel := Rectangle {
         width: min(parent.width - 32px, root.compact ? 520px : 930px);
-        height: min(parent.height - 24px, root.compact ? 566px : 476px);
+        height: min(parent.height - 24px, root.compact ? 566px : root.upgrade ? 382px : 476px);
         background: Theme.main-bg.with-alpha(0.98); border-width: 1px; border-color: Theme.border-hover;
         property <length> gutter: self.height < 460px ? 16px : 28px;
         property <length> column: root.compact ? self.width - 2 * gutter : (self.width - 3 * gutter) * 0.51;
-        HorizontalLayout {
+        if !root.upgrade: HorizontalLayout {
             x: panel.gutter; y: panel.gutter; width: panel.width - 2 * panel.gutter; height: 20px;
             spacing: 12px;
             for name[i] in ["Play style", "Account", "Preset", "Appearance"]: VerticalLayout {
@@ -233,7 +234,7 @@ export component OnboardingWizard inherits Rectangle {
         preview := PlayPreview {
             compact: root.compact;
             x: root.compact ? panel.gutter : panel.column + 2 * panel.gutter;
-            y: panel.gutter + 40px;
+            y: panel.gutter + (root.upgrade ? 0px : 40px);
             width: root.compact ? panel.column : panel.width - self.x - panel.gutter;
             height: root.compact ? min(116px, panel.height * 0.17) : panel.height - self.y - panel.gutter;
             server: root.server; installation: root.installation; icon: root.icon;
@@ -245,19 +246,19 @@ export component OnboardingWizard inherits Rectangle {
             height: footer.y - self.y - 7px;
             Copy {
                 x: 0px; y: 0px; width: parent.width;
-                text: root.current-step == 1 ? "How do you want to play?" : root.current-step == 2 ? "Choose your account" : root.current-step == 3 ? "Choose a preset" : "Make it yours";
+                text: root.upgrade ? "Choose your Play screen" : root.current-step == 1 ? "How do you want to play?" : root.current-step == 2 ? "Choose your account" : root.current-step == 3 ? "Choose a preset" : "Make it yours";
                 font-size: min(22px, body.width / 18.5); font-weight: 700; height: 29px;
             }
             Copy {
                 x: 0px; width: parent.width; y: 31px; height: 20px; font-size: 11px; color: Theme.text-secondary;
-                text: root.current-step == 1 ? "You can switch modes in Settings at any time." : root.current-step == 2 ?
+                text: root.upgrade ? "Preview either style. Change it later in Settings." : root.current-step == 1 ? "You can switch modes in Settings at any time." : root.current-step == 2 ?
                     (root.has-account ? "Continue with your active profile or add another." : "Choose how to sign in to Minecraft.") : root.current-step == 3 ? "You can change this later in Settings." : "Use the defaults or choose your own colours.";
             }
             pages := Rectangle {
                 y: 53px; x: (root.current-step - root.slide) * 14px; width: parent.width; height: parent.height - self.y;
                 if root.current-step == 1: VerticalLayout {
                     alignment: center; spacing: 10px;
-                    Choice { title: "Server Mode"; detail: "Save your favourite servers and join in one click."; selected: root.server; choose => { root.server = true; } }
+                    Choice { title: root.upgrade ? "New Server Mode" : "Server Mode"; detail: "Save your favourite servers and join in one click."; selected: root.server; choose => { root.server = true; } }
                     Choice { title: "Classic Mode"; detail: "Pick an installation and open Minecraft normally."; selected: !root.server; choose => { root.server = false; } }
                 }
                 if root.current-step == 2: AccountStep {
@@ -289,10 +290,10 @@ export component OnboardingWizard inherits Rectangle {
             if root.current-step > 1: PixelButton { text: "Back"; custom-height: 34px; width: 74px; enabled: !root.saving; clicked => { root.current-step -= 1; } }
             Rectangle { horizontal-stretch: 1; }
             if root.current-step != 2 || root.has-account: PixelButton {
-                text: root.saving ? "Saving..." : root.current-step == 4 ? "Finish setup" : "Continue";
+                text: root.saving ? "Saving..." : root.upgrade ? (root.server ? "Use Server Mode" : "Keep Classic") : root.current-step == 4 ? "Finish setup" : "Continue";
                 primary: true; custom-height: 34px; width: 144px; enabled: !root.saving && (root.current-step == 1 || root.has-account);
                 clicked => {
-                    if root.current-step < 4 { root.current-step += 1; }
+                    if !root.upgrade && root.current-step < 4 { root.current-step += 1; }
                     else { root.complete(root.server, root.palette, root.accent, root.motion, root.performance); }
                 }
             }
