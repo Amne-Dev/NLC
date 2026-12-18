@@ -1,6 +1,11 @@
+import {PixelButton} from "components.slint";
+import {Label} from "screens/server_state.slint";
+import {Social} from "social.slint";
+import { Friends, CopyTag } from "screens/friends.slint";
 import { Theme } from "theme.slint";
 
 component NavItem {
+    in property <int> unread;
     in-out property <string> text: "Item";
     in-out property <image> icon;
     in-out property <bool> has-icon: true;
@@ -105,6 +110,12 @@ component NavItem {
             }
         }
 
+        if root.unread > 0: Rectangle {
+            x: parent.width - self.width - 10px; height: 18px; width: root.unread > 99 ? 34px : 26px;
+            background: Theme.accent;
+            Text { text: root.unread > 99 ? "99+" : root.unread; font-family: Theme.font-family; font-weight: 700;
+                color: Theme.accent-text; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+        }
         touch := TouchArea {
             clicked => { root.clicked(); }
         }
@@ -154,6 +165,7 @@ export component Sidebar {
     in-out property <bool> addons-tree-expanded: false;
     in-out property <bool> settings-tree-expanded: false;
     in-out property <bool> account-drawer-open: false;
+    in property <int> unread;
     in-out property <bool> notifications-open: false;
     in-out property <[AccountData]> accounts: [];
     in-out property <bool> smooth-animations: Theme.smooth-animations;
@@ -193,7 +205,7 @@ export component Sidebar {
             x: 8px;
             y: 8px;
             width: parent.width - 16px;
-            height: parent.height - 16px - bottom-dock.height;
+            height: parent.height - 72px - bottom-dock.height;
             interactive: true;
 
             animate height {
@@ -204,281 +216,6 @@ export component Sidebar {
                 VerticalLayout {
                     spacing: 4px;
                     padding-bottom: 6px;
-
-                    // --- Top Account Capsule (Sharp 0px) ---
-            Rectangle {
-                height: 52px;
-                background: profile-touch.has-hover ? Theme.sidebar-hover : transparent;
-
-                HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    spacing: 10px;
-                    alignment: start;
-
-                    // Player Head Thumbnail
-                    Rectangle {
-                        width: 34px;
-                        height: 34px;
-                        y: (parent.height - self.height) / 2;
-                        background: #111215;
-                        border-width: 1px;
-                        border-color: (root.username == "No Account" || root.username == "No Account Connected" || root.username == "") ? Theme.accent : #2D3038;
-
-                        if (root.username == "No Account" || root.username == "No Account Connected" || root.username == ""): Rectangle {
-                            width: 100%;
-                            height: 100%;
-                            background: #00A8FF15;
-                            Text {
-                                text: "+";
-                                color: Theme.accent;
-                                font-family: Theme.font-family;
-                                font-size: 16px;
-                                font-weight: 700;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                        }
-
-                        if (root.username != "No Account" && root.username != "No Account Connected" && root.username != ""): Image {
-                            source: root.has-active-head ? root.active-head-image : @image-url("../../../assets/steve_head.png");
-                            width: 32px;
-                            height: 32px;
-                            image-fit: contain;
-                            image-rendering: pixelated;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                    }
-
-                    // Username & Account Subtitle
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 2px;
-                        horizontal-stretch: 1;
-
-                        Text {
-                            text: root.username;
-                            color: #FFFFFF;
-                            font-family: Theme.font-family;
-                            font-size: 11px;
-                            font-weight: 700;
-                            overflow: elide;
-                            vertical-alignment: center;
-                        }
-
-                        Text {
-                            text: root.account-type;
-                            color: Theme.text-secondary;
-                            font-family: Theme.font-family;
-                            font-size: 8px;
-                            overflow: elide;
-                            vertical-alignment: center;
-                        }
-                    }
-
-                    // Expand Chevron
-                    Text {
-                        text: root.account-drawer-open ? "▲" : "▼";
-                        color: Theme.text-muted;
-                        font-family: Theme.font-family;
-                        font-size: 8px;
-                        vertical-alignment: center;
-                    }
-                }
-
-                profile-touch := TouchArea {
-                    clicked => {
-                        if root.accounts.length == 0 {
-                            root.add-account();
-                        } else {
-                            root.account-drawer-open = !root.account-drawer-open;
-                        }
-                    }
-                }
-            }
-
-            // In-Sidebar Account Drawer Dropdown (Sharp 0px)
-            Rectangle {
-                clip: true;
-                height: root.account-drawer-open ? (root.accounts.length == 0 ? 104px : (min(root.accounts.length, 5) * 44px + 62px)) : 0px;
-                opacity: root.account-drawer-open ? 1.0 : 0.0;
-                background: #1A1C21;
-                border-width: root.account-drawer-open ? 1px : 0px;
-                border-color: #282C35;
-
-                animate height, opacity {
-                    duration: root.smooth-animations ? 180ms : 0ms;
-                    easing: ease-in-out;
-                }
-
-                VerticalLayout {
-                    padding: 8px;
-                    spacing: 6px;
-
-                    Text {
-                        text: "ACCOUNTS (" + root.accounts.length + ")";
-                        color: Theme.text-muted;
-                        font-family: Theme.font-family;
-                        font-size: 9px;
-                        font-weight: 700;
-                    }
-
-                    if root.accounts.length == 0: Rectangle {
-                        height: 36px;
-                        background: #14171E;
-                        border-width: 1px;
-                        border-color: Theme.border-subtle;
-                        HorizontalLayout {
-                            alignment: center;
-                            spacing: 6px;
-                            Text {
-                                text: "No accounts connected yet";
-                                color: Theme.text-muted;
-                                font-family: Theme.font-family;
-                                font-size: 9px;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-
-                    for acc[idx] in root.accounts: Rectangle {
-                        height: 38px;
-                        background: acc.is-active ? Theme.sidebar-active : (card-touch.has-hover ? Theme.sidebar-hover : Theme.sidebar-bg);
-                        border-width: 1px;
-                        border-color: acc.is-active ? Theme.accent : Theme.border;
-
-                        animate background, border-color {
-                            duration: root.smooth-animations ? 150ms : 0ms;
-                            easing: ease-out;
-                        }
-
-                        // Whole Card TouchArea for selecting account
-                        card-touch := TouchArea {
-                            clicked => {
-                                root.select-account(acc.index, acc.name, acc.id);
-                                root.account-drawer-open = false;
-                            }
-                        }
-
-                        HorizontalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            alignment: space-between;
-
-                            // Left: Head Thumbnail + Username & Account Type
-                            HorizontalLayout {
-                                spacing: 8px;
-                                alignment: start;
-                                horizontal-stretch: 1;
-
-                                Rectangle {
-                                    width: 24px;
-                                    height: 24px;
-                                    y: (parent.height - self.height) / 2;
-                                    background: #111215;
-                                    border-width: 1px;
-                                    border-color: Theme.border;
-
-                                    Image {
-                                        source: acc.has-head ? acc.head-image : @image-url("../../../assets/steve_head.png");
-                                        width: 22px;
-                                        height: 22px;
-                                        image-fit: contain;
-                                        image-rendering: pixelated;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                    }
-                                }
-
-                                VerticalLayout {
-                                    alignment: center;
-                                    spacing: 1px;
-                                    Text {
-                                        text: acc.name;
-                                        color: acc.is-active ? #FFFFFF : Theme.text-secondary;
-                                        font-family: Theme.font-family;
-                                        font-size: 10px;
-                                        font-weight: 700;
-                                    }
-                                    Text {
-                                        text: acc.account-type;
-                                        color: acc.is-active ? Theme.accent : Theme.text-muted;
-                                        font-family: Theme.font-family;
-                                        font-size: 8px;
-                                    }
-                                }
-                            }
-
-                            // Right: Checkmark & Vertically Centered Delete Button
-                            HorizontalLayout {
-                                spacing: 6px;
-                                alignment: end;
-
-                                if acc.is-active: Text {
-                                    text: "✓";
-                                    font-family: Theme.icon-font-family;
-                                    color: Theme.accent;
-                                    font-size: 10px;
-                                    vertical-alignment: center;
-                                }
-
-                                Rectangle {
-                                    width: 22px;
-                                    height: 22px;
-                                    y: (parent.height - self.height) / 2;
-                                    background: del-touch.has-hover ? #E74C3C33 : transparent;
-
-                                    Text {
-                                        text: "X";
-                                        font-family: Theme.font-family;
-                                        color: del-touch.has-hover ? #FF6B6B : Theme.text-muted;
-                                        font-size: 11px;
-                                        font-weight: 700;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                    }
-                                    del-touch := TouchArea {
-                                        clicked => {
-                                            root.remove-account(acc.index, acc.name, acc.id);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Rectangle {
-                        height: 28px;
-                        background: add-touch.has-hover ? Theme.card-hover : Theme.button-dark;
-                        border-width: 1px;
-                        border-color: Theme.border;
-
-                        HorizontalLayout {
-                            alignment: center;
-                            Text {
-                                text: "+ Add Account";
-                                color: Theme.text-secondary;
-                                font-family: Theme.font-family;
-                                font-size: 9px;
-                                vertical-alignment: center;
-                            }
-                        }
-                        add-touch := TouchArea {
-                            clicked => {
-                                root.account-drawer-open = false;
-                                root.add-account();
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Separator Line
-            Rectangle {
-                height: 1px;
-                background: Theme.border-subtle;
-            }
 
             // --- Unified Tree Navigation Area ---
             VerticalLayout {
@@ -522,6 +259,13 @@ export component Sidebar {
                     }
                 }
 
+                NavItem {
+                    text: "Friends";
+                    icon: @image-url("../../../icons/2x/bookshelf.png");
+                    is-active: root.current-tab == "Friends" && !Social.active && !Social.drawer;
+                    unread: Friends.pending + Social.unread;
+                    clicked => { if Social.active || Social.drawer {Social.close();} Friends.select("All"); root.select-tab("Friends"); }
+                }
                 CategoryHeader { title: "DISCOVER"; }
 
                 NavItem {
@@ -693,12 +437,134 @@ export component Sidebar {
                 }
             }
 
+            Rectangle {
+                x:8px; y:parent.height - 60px;
+                width:parent.width - 16px; height:1px; background:Theme.border;
+            }
+            Rectangle {
+                x:8px; y:parent.height - 60px; width:parent.width - 62px;height:52px;
+                Rectangle {x:33px;y:32px;z:2;width:11px;height:11px;background:Friends.presence-color;border-width:2px;border-color:Theme.sidebar-bg;}
+                background: profile-touch.has-hover ? Theme.sidebar-hover : transparent;
+
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    // Player Head Thumbnail
+                    Rectangle {
+                        width: 34px;
+                        height: 34px;
+                        y: (parent.height - self.height) / 2;
+                        background: #111215;
+                        border-width: 1px;
+                        border-color: (root.username == "No Account" || root.username == "No Account Connected" || root.username == "") ? Theme.accent : #2D3038;
+
+                        if (root.username == "No Account" || root.username == "No Account Connected" || root.username == ""): Rectangle {
+                            width: 100%;
+                            height: 100%;
+                            background: #00A8FF15;
+                            Text {
+                                text: "+";
+                                color: Theme.accent;
+                                font-family: Theme.font-family;
+                                font-size: 16px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        if (root.username != "No Account" && root.username != "No Account Connected" && root.username != ""): Image {
+                            source: root.has-active-head ? root.active-head-image : @image-url("../../../assets/steve_head.png");
+                            width: 32px;
+                            height: 32px;
+                            image-fit: contain;
+                            image-rendering: pixelated;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    // Username & Account Subtitle
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        horizontal-stretch: 1;
+
+                        Text {
+                            text: root.username;
+                            color: #FFFFFF;
+                            font-family: Theme.font-family;
+                            font-size: 11px;
+                            font-weight: 700;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: Friends.connected ? Friends.mode+"  "+Friends.visible-activity : root.account-type;
+                            color: Theme.text-secondary;
+                            font-family: Theme.font-family;
+                            font-size: 8px;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    // Expand Chevron
+                    Text {
+                        text: root.account-drawer-open ? "▲" : "▼";
+                        color: Theme.text-muted;
+                        font-family: Theme.font-family;
+                        font-size: 8px;
+                        vertical-alignment: center;
+                    }
+                }
+
+                profile-touch := TouchArea {
+                    clicked => {
+                        if root.accounts.length == 0 {
+                            root.add-account();
+                        } else {
+                            root.account-drawer-open = !root.account-drawer-open;
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                width:40px; height:40px; x:parent.width - 48px; y:parent.height - 54px;
+                background:root.notifications-open || alerts.has-hover ? Theme.sidebar-hover : Theme.card-bg;
+                border-width:1px; border-color:root.notifications-open ? Theme.accent : Theme.border;
+                if root.unread==0: Image {
+                    source:@image-url("../../../icons/2x/bell_side.png");
+                    width:20px; height:20px; image-rendering:pixelated;
+                }
+                if root.unread>0: Label {
+                    text:root.unread>99?"99+":root.unread;
+                    horizontal-alignment:center; color:Theme.accent; font-weight:700;
+                }
+                alerts:=TouchArea {
+                    accessible-role:button; accessible-label:"Notifications, "+root.unread+" unread";
+                    mouse-cursor:pointer;
+                    clicked=>{
+                        root.account-drawer-open=false;
+                        root.modrinth-tree-expanded=false;
+                        root.addons-tree-expanded=false;
+                        root.settings-tree-expanded=false;
+                        root.open-dock("notifications");
+                    }
+                }
+            }
+
         // --- 2. Bottom Dock Area (Anchored directly to bottom of sidebar, expands upwards) ---
         bottom-dock := Rectangle {
             x: 8px;
-            y: parent.height - self.height - 8px;
+            y: parent.height - self.height - 64px;
             width: parent.width - 16px;
-            height: root.settings-tree-expanded ? min(parent.height - 180px, 340px) : 166px;
+            height: root.settings-tree-expanded ? min(parent.height - 154px, 340px) : 90px;
 
             animate height, y {
                 duration: root.smooth-animations ? 180ms : 0ms;
@@ -811,6 +677,28 @@ export component Sidebar {
                             }
 
                             NavItem {
+                                text: "Updates";
+                                has-icon: false;
+                                is-child: true;
+                                is-active: root.current-tab == "Settings" && root.current-settings-cat == "Updates";
+                                clicked => {
+                                    root.select-tab("Settings");
+                                    root.select-settings-cat("Updates");
+                                }
+                            }
+
+                            NavItem {
+                                text: "Friends & Privacy";
+                                has-icon: false;
+                                is-child: true;
+                                is-active: root.current-tab == "Settings" && root.current-settings-cat == "Friends & Privacy";
+                                clicked => {
+                                    Friends.select("All");
+                                    root.select-tab("Settings");
+                                    root.select-settings-cat("Friends & Privacy");
+                                }
+                            }
+                            NavItem {
                                 text: "Integrations";
                                 has-icon: false;
                                 is-child: true;
@@ -848,7 +736,7 @@ export component Sidebar {
 
                 Rectangle {
                     clip: true;
-                    height: !root.settings-tree-expanded ? 118px : 0px;
+                    height: !root.settings-tree-expanded ? 42px : 0px;
                     opacity: !root.settings-tree-expanded ? 1.0 : 0.0;
 
                     animate height, opacity {
@@ -858,18 +746,6 @@ export component Sidebar {
 
                     VerticalLayout {
                         spacing: 2px;
-
-                        NavItem {
-                            text: "GitHub";
-                            icon: @image-url("../../../icons/2x/chiseled_bookshelf_occupied.png");
-                            is-active: false;
-                            clicked => {
-                                root.modrinth-tree-expanded = false;
-                                root.addons-tree-expanded = false;
-                                root.settings-tree-expanded = false;
-                                root.open-dock("github");
-                            }
-                        }
 
                         NavItem {
                             text: "Screenshots";
@@ -883,17 +759,7 @@ export component Sidebar {
                             }
                         }
 
-                        NavItem {
-                            text: "Notifications";
-                            icon: @image-url("../../../icons/2x/bell_side.png");
-                            is-active: root.notifications-open;
-                            clicked => {
-                                root.modrinth-tree-expanded = false;
-                                root.addons-tree-expanded = false;
-                                root.settings-tree-expanded = false;
-                                root.open-dock("notifications");
-                            }
-                        }
+
                     }
                 }
             }
@@ -901,3 +767,198 @@ export component Sidebar {
     }
 }
 
+
+component MenuAction inherits PixelButton { custom-height:28px;custom-font-size:11px; }
+export component ProfileMenu inherits Rectangle {
+    in property <[AccountData]> accounts;
+    in property <bool> smooth-animations;
+    in property <string> username;
+    in property <image> head;
+    in-out property <bool> account-drawer-open;
+    callback select-account(int,string,string);
+    callback remove-account(int,string,string);
+    callback add-account();
+    callback privacy();
+    property <string> page:"home";
+    property <string> draft;
+    property <int> expiry:4;
+    property <[string]> durations:["30 min","1 hour","4 hours","Today","Never"];
+    property <float> reveal:0;
+    init=>{self.reveal=1;}
+    animate reveal {duration:root.smooth-animations?140ms:0ms;easing:ease-out;}
+    TouchArea {clicked=>{root.account-drawer-open=false;}}
+    box:=Rectangle {
+        x:8px;y:root.height - self.height - 68px + 8px*(1 - root.reveal);
+        width:310px;height:min(root.height - 108px,root.page=="accounts"?307px:content.preferred-height);
+        background:Theme.card-bg;border-width:1px;border-color:Theme.border-hover;opacity:root.reveal;
+        TouchArea {}
+        content:=VerticalLayout { padding:12px;spacing:6px;
+            HorizontalLayout {height:42px;spacing:10px;
+                Image {source:root.head;width:40px;height:40px;image-rendering:pixelated;}
+                VerticalLayout {
+                    Label {text:root.username;font-weight:700;}
+                    if Friends.tag=="": Label {text:"Minecraft account";color:Theme.text-secondary;font-size:10px;}
+                    if Friends.tag!="": CopyTag { height:20px; }
+                }
+                if root.page!="home": MenuAction {text:"Back";clicked=>{root.page="home";}}
+            }
+            Rectangle {height:1px;background:Theme.border;}
+            if root.page=="home": VerticalLayout {spacing:6px;
+                if Friends.connected: VerticalLayout {spacing:6px;
+                    Label {text:Friends.visible-activity;height:20px;color:Theme.text-secondary;}
+                    if Friends.visible-custom!="": Label {text:Friends.visible-custom;height:18px;}
+                    Rectangle {
+                        height: 28px;
+                        MenuAction {
+                            width: parent.width;
+                            text: Friends.mode;
+                            primary: true;
+                            clicked => { root.page = "modes"; }
+                        }
+                        Path {
+                            x: parent.width - 22px;
+                            y: (parent.height - self.height) / 2;
+                            width: 8px;
+                            height: 4px;
+                            fill: white;
+                            commands: "M 0 0 L 8 0 L 4 4 Z";
+                        }
+                    }
+                    MenuAction {text:Friends.custom==""?"Set custom status":"Edit custom status";clicked=>{root.draft=Friends.custom;root.page="edit";}}
+                }
+                if !Friends.connected: Label {height:22px;text:Friends.tag==""?"Friends is optional":"Friends offline";color:Theme.text-muted;}
+                MenuAction {text:"Switch account   ›";clicked=>{root.page="accounts";}}
+                MenuAction {text:Social.accepted?"Friends & Privacy":"Set up Friends";clicked=>{root.account-drawer-open=false;root.privacy();}}
+            }
+            if root.page=="modes": VerticalLayout {spacing:5px;
+                for mode in ["Online","Away","DND","Private","Invisible"]: MenuAction {
+                    text:mode=="DND"?"Do Not Disturb":mode;primary:Friends.status==mode;
+                    clicked=>{Friends.pref("status",mode);root.page="home";}
+                }
+            }
+            if root.page=="edit": VerticalLayout {spacing:7px;
+                Label {text:"Custom status   "+Friends.characters(root.draft)+"/128";height:22px;}
+                Rectangle {height:38px;background:Theme.input-bg;
+                    TextInput {x:8px;width:parent.width - 16px;single-line:true;text <=> root.draft;color:Theme.text-primary;font-family:Theme.font-family;font-size:12px;vertical-alignment:center;}
+                }
+                MenuAction {text:"Clear after   "+root.durations[root.expiry]+"   ›";clicked=>{root.expiry=mod(root.expiry+1,5);}}
+                HorizontalLayout {spacing:6px;
+                    MenuAction {text:"Clear";clicked=>{Friends.send("prefs","custom","","4",false);root.page="home";}}
+                    MenuAction {text:"Save";enabled:Friends.characters(root.draft)<=128;primary:true;clicked=>{Friends.send("prefs","custom",root.draft,root.expiry+"",false);root.page="home";}}
+                }
+            }
+            if root.page=="accounts": VerticalLayout {spacing:6px;
+                list:=Flickable {vertical-stretch:1;content-width:self.width;content-height:root.accounts.length*44px;
+                    for acc[idx] in root.accounts: Rectangle {
+                        height:38px;y:idx*44px;width:list.width;
+                        background: acc.is-active ? Theme.sidebar-active : (card-touch.has-hover ? Theme.sidebar-hover : Theme.sidebar-bg);
+                        border-width: 1px;
+                        border-color: acc.is-active ? Theme.accent : Theme.border;
+
+                        animate background, border-color {
+                            duration: root.smooth-animations ? 150ms : 0ms;
+                            easing: ease-out;
+                        }
+
+                        // Whole Card TouchArea for selecting account
+                        card-touch := TouchArea {
+                            clicked => {
+                                root.select-account(acc.index, acc.name, acc.id);
+                                root.account-drawer-open = false;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            alignment: space-between;
+
+                            // Left: Head Thumbnail + Username & Account Type
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                horizontal-stretch: 1;
+
+                                Rectangle {
+                                    width: 24px;
+                                    height: 24px;
+                                    y: (parent.height - self.height) / 2;
+                                    background: #111215;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+
+                                    Image {
+                                        source: acc.has-head ? acc.head-image : @image-url("../../../assets/steve_head.png");
+                                        width: 22px;
+                                        height: 22px;
+                                        image-fit: contain;
+                                        image-rendering: pixelated;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 1px;
+                                    Text {
+                                        text: acc.name;
+                                        color: acc.is-active ? #FFFFFF : Theme.text-secondary;
+                                        font-family: Theme.font-family;
+                                        font-size: 10px;
+                                        font-weight: 700;
+                                    }
+                                    Text {
+                                        text: acc.account-type;
+                                        color: acc.is-active ? Theme.accent : Theme.text-muted;
+                                        font-family: Theme.font-family;
+                                        font-size: 8px;
+                                    }
+                                }
+                            }
+
+                            // Right: Checkmark & Vertically Centered Delete Button
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: end;
+
+                                if acc.is-active: Text {
+                                    text: "✓";
+                                    font-family: Theme.icon-font-family;
+                                    color: Theme.accent;
+                                    font-size: 10px;
+                                    vertical-alignment: center;
+                                }
+
+                                Rectangle {
+                                    width: 22px;
+                                    height: 22px;
+                                    y: (parent.height - self.height) / 2;
+                                    background: del-touch.has-hover ? #E74C3C33 : transparent;
+
+                                    Text {
+                                        text: "X";
+                                        font-family: Theme.font-family;
+                                        color: del-touch.has-hover ? #FF6B6B : Theme.text-muted;
+                                        font-size: 11px;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    del-touch := TouchArea {
+                                        clicked => {
+                                            root.account-drawer-open=false;root.remove-account(acc.index, acc.name, acc.id);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+
+                }
+                MenuAction {text:"Add account";primary:true;clicked=>{root.account-drawer-open=false;root.add-account();}}
+            }
+        }
+    }
+}

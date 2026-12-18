@@ -33,6 +33,8 @@ def test_update_manifest_accepts_linux_platform(tmp_path):
 def test_posix_paths_resolution(monkeypatch, tmp_path):
     fake_home = tmp_path / "home_user"
     fake_home.mkdir()
+    (fake_home / ".nlc").mkdir()  # Existing installs retain their original paths.
+    monkeypatch.setenv("HOME", str(fake_home))
     monkeypatch.setattr(os, "name", "posix")
     monkeypatch.setattr(Path, "home", lambda: fake_home)
     monkeypatch.setattr("nlc.storage.paths._CACHED_MC_DIR", None)
@@ -90,6 +92,21 @@ def test_system_info_linux_sysconf():
         mock_sysconf.side_effect = lambda name: 4096 if name == "SC_PAGE_SIZE" else (4194304 if name == "SC_PHYS_PAGES" else None)
         ram = get_total_ram_mb()
         assert ram == (4194304 * 4096) // (1024 * 1024)
+
+
+def test_linux_clipboard_checks_image_reader(monkeypatch):
+    from nlc.core.compatibility import missing_clipboard_package
+
+    tools = {"xsel", "wl-copy"}
+    monkeypatch.setattr("shutil.which", lambda name: name if name in tools else None)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    assert missing_clipboard_package() == "xclip"
+    tools.add("xclip")
+    assert missing_clipboard_package() is None
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-1")
+    assert missing_clipboard_package() == "wl-clipboard"
+    tools.add("wl-paste")
+    assert missing_clipboard_package() is None
 
 
 def test_agent_clipboard_linux():

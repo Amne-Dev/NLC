@@ -1,0 +1,537 @@
+import { Skeleton } from "../skeleton.slint";
+import { LineEdit, ComboBox } from "std-widgets.slint";
+import { Social } from "../social.slint";
+import { Theme } from "../theme.slint";
+import { PixelButton } from "../components.slint";
+import { Servers, ServerData, ServerIcon, Label } from "server_state.slint";
+import { ServerWizard } from "server_wizard.slint";
+
+component Identity inherits HorizontalLayout {
+    in property <ServerData> entry;
+    private property <int> index: Servers.lookup(Servers.installations, entry.installation-id);
+    in property <bool> compact;
+    in property <bool> in-browser;
+    spacing: compact ? 6px : 12px;
+    ServerIcon {
+        width: root.compact ? 28px : 44px; height: self.width;
+        custom: root.entry.custom-icon;
+        remote: root.entry.server-icon;
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 3px;
+        Label { text: root.entry.name; font-size: root.compact ? 12px : 15px; font-weight: 700; }
+        Label {
+            text: root.index < 0 ? "Missing installation" : Servers.installations[root.index].name;
+            color: root.index < 0 ? Theme.warning : Theme.text-secondary;
+            font-size: root.compact ? 10px : 11px;
+        }
+        Label {
+            text: root.entry.invalid ? "Invalid address" : root.index < 0 ? "" : Servers.version(Servers.installations[root.index].version);
+            color: root.entry.invalid ? Theme.warning : Theme.text-muted; font-size:10px;
+        }
+        if !Social.streamer && root.entry.friend-count>0: HorizontalLayout {
+            alignment:start; spacing:4px; height:16px;
+            for head in root.entry.heads: Image {
+                source:head.width>0 ? head : @image-url("../../../../assets/steve_head.png");
+                width:16px;height:16px;image-rendering:pixelated;
+            }
+            if root.entry.friend-count>3: Label {text:"+"+(root.entry.friend-count - 3);font-size:10px;color:Theme.accent;}
+        }
+        if root.in-browser: Label {
+            text: root.entry.invalid ? "Unavailable" : root.entry.players=="" ? "Checking…" : root.entry.players;
+            color:Theme.text-secondary;font-size:10px;
+        }
+    }
+}
+
+component Perimeter inherits Rectangle {
+    in property <ServerData> entry;
+    private property <bool> busy:entry.state!="" && entry.state!="Running" && entry.state!="Failed - Retry";
+    visible:busy;
+    private property <length> edge:2*(self.width + self.height);
+    private property <length> filled:!busy ? 0px : edge*(entry.progress>=0 ? entry.progress / 100 : Theme.smooth-animations ? mod(animation-tick(),1600ms)/1600ms : 1);
+    private property <color> ink:entry.progress<0 && !Theme.smooth-animations ? Theme.accent.with-alpha(0.5) : Theme.accent;
+    Rectangle {x:0px;y:0px;width:clamp(root.filled,0px,root.width);height:2px;background:root.ink;}
+    Rectangle {x:root.width - 2px;y:0px;width:2px;height:clamp(root.filled - root.width,0px,root.height);background:root.ink;}
+    Rectangle {x:root.width - self.width;y:root.height - 2px;width:clamp(root.filled - root.width - root.height,0px,root.width);height:2px;background:root.ink;}
+    Rectangle {x:0px;y:root.height - self.height;width:2px;height:clamp(root.filled - 2*root.width - root.height,0px,root.height);background:root.ink;}
+}
+
+component Controls inherits HorizontalLayout {
+    in property <ServerData> entry;
+    in property <int> index;
+    in property <bool> launching;
+    private property <bool> missing: Servers.lookup(Servers.installations, entry.installation-id) < 0 || entry.invalid;
+    spacing: 6px;
+    PixelButton {
+        horizontal-stretch: 1;
+        custom-height: 34px;
+        primary: true;
+        text: root.missing ? "Repair" : root.entry.state == "" ? "Launch" : root.entry.progress>=0 ? round(root.entry.progress)+"%" : root.entry.state;
+        opacity: self.enabled || root.entry.state != "" ? 1 : 0.5;
+        enabled: !Servers.busy && (root.missing || (!root.launching && (root.entry.state == "" || root.entry.state == "Failed - Retry")));
+        clicked => {
+            if root.missing { Servers.open(root.index); }
+            else {
+                Servers.selected = root.index;
+                Servers.launch(root.entry.id);
+                Servers.expanded = false;
+            }
+        }
+    }
+    Rectangle {
+        width: 36px; height: 34px;
+        border-width: 1px;
+        border-color: gear.has-hover ? Theme.accent : Theme.border-hover;
+        background: gear.has-hover ? Theme.button-dark-hover : Theme.button-dark;
+        accessible-role: button;
+        accessible-label: "Server settings";
+        Image { source: @image-url("../../../../icons/icon_gear_16.png"); width: 16px; height: 16px; image-rendering: pixelated; }
+        gear := TouchArea { enabled: !Servers.busy; clicked => { Servers.open(root.index); } }
+    }
+}
+
+component Browser inherits Rectangle {
+    background: Theme.main-bg;
+    in property <bool> launching;
+    Timer {interval:30s;running:Servers.expanded;triggered=>{Servers.refresh-players();}}
+    // Count only outward movement above the first row. A continuous
+    // wheel gesture can close the browser without waiting for a timer.
+    in property <bool> wheel-locked;
+    callback wheel-continued();
+    private property <length> overscroll: 0px;
+    private property <length> wheel-target;
+    private property <bool> wheel-active;
+    private property <bool> at-top: list.content-y >= -1px;
+    changed at-top => { root.overscroll = 0px; }
+    private property <bool> display-open;
+    private property <length> inset: min(30px, root.width * 0.04);
+    private property <int> capacity: max(1, floor((list.width + 12px) / 192px));
+    private property <int> columns: !Servers.grid ? 1 : Servers.grid-columns == 0
+        ? max(1, floor((list.width + 12px) / 252px)) : min(root.capacity, Servers.grid-columns);
+    private property <length> saved-height: ceil(Servers.rows.length / root.columns) * root.stride;
+    private property <length> discovery-height: 126px + (Servers.discovery-loading && Servers.discovery.length==0 ? list.height : ceil(Servers.discovery.length / root.columns) * root.stride);
+    private property <length> stride: Servers.grid ? 182px : 120px;
+    private property <length> discovery-top: root.saved-height + 116px;
+    private property <int> discovery-revision: Servers.discovery-revision;
+    private property <bool> icons-pending:true;
+    private property <bool> viewport-changed:true;
+    function schedule-icons() {
+        root.viewport-changed = true;
+        root.icons-pending = true;
+    }
+    changed discovery-revision => {root.schedule-icons();}
+    changed columns => {root.schedule-icons();}
+    changed saved-height => {root.schedule-icons();}
+    Timer {
+        interval:220ms;
+        running:Servers.expanded && Servers.discovery-consent=="enabled" && root.icons-pending;
+        triggered=>{
+            if root.viewport-changed {
+                root.viewport-changed=false;
+            } else {
+                root.icons-pending=false;
+                let first=max(0,floor((-list.content-y - root.discovery-top)/root.stride));
+                let last=max(0,ceil((-list.content-y + list.height - root.discovery-top)/root.stride));
+                Servers.visible-discovery-icons(first*root.columns,last*root.columns);
+            }
+        }
+    }
+    pure function row-near-viewport(top:length) -> bool {
+        return top + 3 * root.stride >= -list.content-y &&
+               top - 2 * root.stride <= -list.content-y + list.height;
+    }
+    function set-view(grid: bool, count: int) {
+        if grid == Servers.grid && count == Servers.grid-columns { return; }
+        // Preserve the first visible record when the row geometry changes.
+        let anchor = max(0, floor(-list.content-y / root.stride)) * root.columns;
+        Servers.grid = grid;
+        Servers.grid-columns = count;
+        list.content-y = min(0px, max(list.height - list.content-height, -floor(anchor / root.columns) * root.stride));
+        root.overscroll = 0px;
+        Servers.save-view(grid ? "grid" : "list", count);
+    }
+    VerticalLayout {
+        padding: root.inset;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 8px;
+            Label { text: "Servers"; font-size: 20px; font-weight: 700; horizontal-stretch: 1; }
+            PixelButton { text: "Add Server"; primary: true; enabled: !Servers.busy; clicked => { Servers.open(-1); } }
+            PixelButton { text: "Collapse"; clicked => { Servers.expanded = false; } }
+            Rectangle {
+                width: 32px; height: 28px;
+                background: root.display-open ? Theme.accent-subtle : display.has-hover ? Theme.button-dark-hover : Theme.button-dark;
+                border-width: 1px; border-color: root.display-open || display.has-hover ? Theme.accent : Theme.border-hover;
+                accessible-role: button; accessible-label: "Server display settings";
+                Image { source: @image-url("../../../../icons/icon_gear_16.png"); width: 16px; height: 16px; image-rendering: pixelated; }
+                display := TouchArea { mouse-cursor: pointer; clicked => { root.display-open = true; } }
+            }
+        }
+        if Servers.rows.length == 0: Label {
+            text: "Add a server to launch it here.";
+            horizontal-alignment: center;
+            color: Theme.text-secondary;
+        }
+        list := Flickable {
+            vertical-stretch: 1;
+            animate content-y { duration: Theme.smooth-animations && root.wheel-active ? 110ms : 0ms; easing: ease-out; }
+            changed content-y => {
+                root.schedule-icons();
+                if abs(self.content-y - root.wheel-target) < 0.5px { root.wheel-active = false; }
+            }
+            changed height => { root.schedule-icons(); root.overscroll = 0px; root.wheel-active = false; }
+            changed content-height => { root.overscroll = 0px; root.wheel-active = false; }
+            content-width: self.width;
+            content-height: max(self.height, root.saved-height + (Servers.discovery-consent=="enabled" ? root.discovery-height : 0px));
+            TouchArea {
+                width: list.width; height: list.content-height;
+                scroll-event(event) => {
+                    if event.delta-y == 0px { return reject; }
+                    if event.delta-y > 0px && root.wheel-locked {
+                        root.wheel-continued();
+                        return accept;
+                    }
+                    if event.delta-y > 0px && root.at-top {
+                        root.overscroll += min(90px, event.delta-y);
+                        if root.overscroll >= 150px || list.content-height <= list.height {
+                            Servers.expanded = false;
+                        }
+                        return accept;
+                    }
+                    root.overscroll = 0px;
+                    // Handle the whole wheel stream here. Native Flickable inertia
+                    // otherwise captures later ticks, including those at the edge.
+                    let from = root.wheel-active ? root.wheel-target : list.content-y;
+                    let next = clamp(from + event.delta-y, min(0px, list.height - list.content-height), 0px);
+                    if next != from {
+                        root.wheel-target = next;
+                        root.wheel-active = Theme.smooth-animations;
+                        list.content-y = next;
+                    }
+                    return accept;
+                }
+                for row[i] in Servers.rows: Rectangle {
+                    width: (list.width + 12px) / root.columns - 12px;
+                    height: Servers.grid ? 170px : 112px;
+                    x: mod(i, root.columns) * (self.width + 12px);
+                    y: floor(i / root.columns) * root.stride;
+                    if root.row-near-viewport(floor(i / root.columns) * root.stride): Rectangle {
+                        background: body.has-hover ? Theme.card-hover : Theme.card-bg;
+                        border-width: 1px;
+                        border-color: Servers.selected == i && row.state=="" ? Theme.accent : Theme.border-hover;
+                        Perimeter {entry:row;}
+                        body := TouchArea {
+                            enabled: !Servers.busy;
+                            clicked => { Servers.operation("select", row.id); }
+                        }
+                        HorizontalLayout {
+                            x: 0px; y: 0px; height: 112px;
+                            padding: 10px; spacing: 8px;
+                            VerticalLayout {
+                                width: 25px; spacing: 2px;
+                                for direction[k] in ["up", "down"]: Rectangle {
+                                    background: arrow.has-hover ? Theme.button-dark-hover : Theme.button-dark;
+                                    accessible-role: button;
+                                    accessible-label: "Move " + direction;
+                                    Label {
+                                        text: k == 0 ? "▲" : "▼";
+                                        font-family: Theme.icon-font-family;
+                                        horizontal-alignment: center;
+                                        color: arrow.enabled ? Theme.text-primary : Theme.text-muted;
+                                    }
+                                    arrow := TouchArea {
+                                        enabled: !Servers.busy && (k == 0 ? i > 0 : i + 1 < Servers.rows.length);
+                                        clicked => { Servers.operation(direction, row.id); }
+                                    }
+                                }
+                            }
+                            Identity { in-browser:true; entry: row; horizontal-stretch: 1; compact: Servers.grid && (list.width + 12px) / root.columns < 240px; }
+                            if !Servers.grid: VerticalLayout {
+                                alignment: center;
+                                width: 179px;
+                                Controls { index: i; entry: row; launching: root.launching; }
+                            }
+                        }
+                        if Servers.grid: Controls {
+                            x: 12px; y: 124px; height: 34px; width: parent.width - 24px;
+                            index: i; entry: row; launching: root.launching;
+                        }
+                    }
+                }
+                if Servers.discovery-consent=="enabled": Rectangle {
+                    x:0px; y:root.saved-height; width:list.width; height:root.discovery-height;
+                    VerticalLayout {
+                        y:0px;height:110px;spacing:5px;
+                        Label {text:"Discover servers";font-size:18px;font-weight:700;}
+                        HorizontalLayout {spacing:6px;
+                            LineEdit {placeholder-text:"Search servers";text <=> Servers.discovery-query;
+                                edited => {Servers.discovery-page=0;Servers.filter-directory();}
+                            }
+                            ComboBox {model:Servers.discovery-versions;current-value:Servers.discovery-version;
+                                selected(value)=>{Servers.discovery-version=value;Servers.discovery-page=0;Servers.filter-directory();}
+                            }
+                            PixelButton {text:Servers.discovery-sort?"Players":"Rank";custom-height:30px;
+                                clicked=>{Servers.discovery-sort=!Servers.discovery-sort;Servers.discovery-page=0;Servers.filter-directory();}
+                            }
+                        }
+                        HorizontalLayout {spacing:6px;
+                            Label {horizontal-stretch:1;text:Servers.discovery-loading?"Updating directory…":Servers.discovery.length==0?"No servers to show":"Page " + (Servers.discovery-page+1) + " of " + Servers.discovery-pages;}
+                            PixelButton {text:"Previous";enabled:Servers.discovery-page>0;custom-height:27px;
+                                clicked=>{Servers.discovery-page -= 1;Servers.filter-directory();}
+                            }
+                            PixelButton {text:"Next";enabled:Servers.discovery-page+1<Servers.discovery-pages;custom-height:27px;
+                                clicked=>{Servers.discovery-page+=1;Servers.filter-directory();}
+                            }
+                        }
+                    }
+                    if Servers.discovery-loading && Servers.discovery.length==0: Skeleton {
+                        y:116px;width:list.width;height:list.height;columns:max(1,root.columns);tile-height:root.stride;
+                    }
+                    for row[i] in Servers.discovery: Rectangle {
+                        width:(list.width+12px)/root.columns - 12px;
+                        height:Servers.grid?170px:112px;
+                        x:mod(i,root.columns)*(self.width+12px); y:116px + floor(i/root.columns)*root.stride;
+                        Rectangle {
+                            background:Theme.card-bg;border-width:1px;border-color:Theme.border-hover;
+                            VerticalLayout {padding:10px;spacing:5px;
+                                HorizontalLayout {spacing:8px;
+                                    ServerIcon {width:32px;height:32px;remote:row.icon;fallback-label:row.initial;}
+                                    VerticalLayout {horizontal-stretch:1;min-width:0px;
+                                        Label {text:row.name;font-weight:700;}
+                                        Label {text:row.address;color:Theme.text-secondary;}
+                                        Label {text:row.version==""?"Version unknown":row.version;color:Theme.text-secondary;}
+                                        Label {text:row.players>=0?row.players+" online":row.online?"Online":"Status unavailable";color:Theme.text-secondary;}
+                                    }
+                                }
+                                Rectangle {min-height:0px;vertical-stretch:1;}
+                                HorizontalLayout {spacing:6px;alignment:end;
+                                    Rectangle {
+                                        width:90px;height:27px;
+                                        background:launch-hit.has-hover?Theme.accent-hover:Theme.accent;
+                                        accessible-role:button;accessible-label:"Launch " + row.name;
+                                        accessible-action-default=>{Servers.discovery-launch(row.key,false);}
+                                        Label {text:"Launch";horizontal-alignment:center;}
+                                        launch-hit:=TouchArea {
+                                            enabled:!root.launching;
+                                            pointer-event(event)=>{if event.kind==PointerEventKind.down {parent.alt-launch=event.modifiers.alt;}}
+                                            clicked=>{Servers.discovery-launch(row.key,parent.alt-launch);}
+                                        }
+                                        property <bool> alt-launch;
+                                    }
+                                    Rectangle {
+                                        width:30px;height:27px;border-width:1px;border-color:Theme.border;
+                                        background:bookmark-hit.has-hover?Theme.button-dark-hover:Theme.button-dark;
+                                        accessible-role:button;accessible-label:"Bookmark " + row.name;
+                                        accessible-action-default=>{Servers.directory("bookmark",row.key);}
+                                        Path {width:10px;height:14px;x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;
+                                            stroke:Theme.text-primary;stroke-width:1.4px;commands:"M 1 1 L 9 1 L 9 13 L 5 10 L 1 13 Z";}
+                                        bookmark-hit:=TouchArea {clicked=>{Servers.directory("bookmark",row.key);}}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+            }
+        }
+    }
+    if root.display-open: Rectangle {
+        TouchArea { clicked => { root.display-open = false; } }
+        Rectangle {
+            x: parent.width - self.width - root.inset; y: root.inset + 36px;
+            width: 284px; height: Servers.grid ? 218px : 116px;
+            background: Theme.card-bg; border-width: 1px; border-color: Theme.border-hover;
+            TouchArea {}
+            VerticalLayout {
+                padding: 12px; spacing: 8px;
+                Label { text: "Display settings"; font-weight: 700; height: 20px; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    for mode[k] in ["Grid view", "List view"]: PixelButton {
+                        text: mode; primary: Servers.grid == (k == 0);
+                        horizontal-stretch: 1;
+                        clicked => { root.set-view(k == 0, Servers.grid-columns); }
+                    }
+                }
+                PixelButton {
+                    text:Servers.discovery-consent=="enabled"?"Disable discovery":"Enable discovery";
+                    enabled:!Servers.discovery-loading;custom-height:28px;
+                    clicked=>{Servers.directory(Servers.discovery-consent=="enabled"?"disabled":"enabled","");}
+                }
+                if Servers.grid: VerticalLayout {
+                    spacing: 6px;
+                    Label { text: "Columns"; height: 20px; }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        for n in [0,1,2,3,4,5,6]: Rectangle {
+                            width: n == 0 ? 50px : 31px; height: 28px;
+                            background: Servers.grid-columns == n ? Theme.accent-subtle : choose.has-hover ? Theme.button-dark-hover : Theme.button-dark;
+                            border-width: 1px; border-color: Servers.grid-columns == n ? Theme.accent : Theme.border;
+                            Label { text: n == 0 ? "Auto" : n; horizontal-alignment: center; color: Servers.grid-columns == n ? Theme.accent : Theme.text-primary; }
+                            choose := TouchArea { mouse-cursor: pointer; clicked => { root.set-view(true, n); } }
+                        }
+                    }
+                    Label {
+                        height: 18px; font-size: 10px; color: Theme.text-secondary;
+                        text: Servers.grid-columns > root.capacity ? "Fits " + root.columns + " at this window size" : "Auto adjusts to window width";
+                    }
+                }
+            }
+        }
+    }
+    if Servers.discovery-consent=="prompt" || Servers.discovery-choosing!="": Rectangle {
+        background:#0009;
+        TouchArea {}
+        Rectangle {
+            width:min(430px,parent.width - 24px);
+            height:Servers.discovery-consent=="prompt"?174px:160px;
+            x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;
+            border-width:1px;border-color:Theme.border-hover;background:Theme.card-bg;
+            VerticalLayout {padding:14px;spacing:8px;
+                Label {height:22px;font-size:16px;text:Servers.discovery-consent=="prompt"?"Discover servers?":"Choose an installation";}
+                if Servers.discovery-consent=="prompt": Label {
+                    height:62px;wrap:word-wrap;text:"Browse popular Java servers. NLC checks MinecraftServersList for updates once a day when you open this list.";
+                }
+                if Servers.discovery-consent!="prompt" && Servers.installations.length==0: Label {text:"Create a Minecraft installation before launching.";}
+                if Servers.discovery-consent!="prompt" && Servers.installations.length>0: ComboBox {
+                    model:Servers.installation-labels;
+                    current-index:Servers.lookup(Servers.installations,Servers.discovery-installation);
+                    selected=>{if self.current-index>=0 {Servers.discovery-installation=Servers.installations[self.current-index].id;}}
+                }
+                HorizontalLayout {alignment:end;spacing:8px;
+                    PixelButton {text:Servers.discovery-consent=="prompt"?"No thanks":"Cancel";custom-height:30px;
+                        enabled:!Servers.discovery-loading || Servers.discovery-consent!="prompt";
+                        clicked=>{if Servers.discovery-consent=="prompt" {Servers.directory("disabled","");}else{Servers.discovery-choosing="";}}
+                    }
+                    PixelButton {text:Servers.discovery-consent=="prompt"?"Enable discovery":"Launch";primary:true;custom-height:30px;
+                        enabled:Servers.discovery-consent=="prompt"?!Servers.discovery-loading:Servers.discovery-installation!="";
+                        clicked=>{if Servers.discovery-consent=="prompt"{Servers.directory("enabled","");}else{Servers.directory("launch",Servers.discovery-choosing);}}
+                    }
+                }
+            }
+        }
+    }
+
+}
+
+export component ServerHome inherits Rectangle {
+    in property <bool> launching;
+    in property <float> launch-progress;
+    callback cancel-launch();
+    private property <bool> directory-launch: root.launching && Servers.discovery-launch-name!="";
+    changed launching => {if !self.launching {Servers.discovery-launch-name="";}}
+    in property <bool> ready;
+    clip: true;
+    // Keep the slide and backdrop on one timeline so reversing a scroll stays continuous.
+    // Let an upward gesture finish before it can reverse the transition.
+    private property <bool> wheel-locked;
+    private property <bool> wheel-moving;
+    private property <bool> open-list: Servers.expanded;
+    changed open-list => { root.lock-wheel(); }
+    function lock-wheel() {
+        root.wheel-moving = true;
+        root.wheel-locked = true;
+    }
+    Timer {
+        interval: 130ms;
+        running: root.wheel-locked;
+        triggered => {
+            if root.wheel-moving { root.wheel-moving = false; }
+            else { root.wheel-locked = false; }
+        }
+    }
+    private property <float> reveal: Servers.expanded ? 1 : 0;
+    animate reveal {
+        duration: Theme.smooth-animations ? 300ms : 0ms;
+        easing: cubic-bezier(0.22, 0.7, 0.3, 1);
+    }
+    background: Theme.main-bg.with-alpha(0.83 * reveal);
+    if root.reveal < 1: Rectangle {
+        opacity: 1 - root.reveal;
+        Rectangle {
+            height: min(parent.height * 0.26, 145px); y: parent.height - self.height;
+            background: @linear-gradient(180deg, Theme.main-bg.transparentize(1), Theme.main-bg);
+        }
+        TouchArea {
+            scroll-event(event) => {
+                if event.delta-y > 0px {
+                    if root.wheel-locked { root.lock-wheel(); }
+                    else { Servers.expanded = true; }
+                    return accept;
+                }
+                return reject;
+            }
+        }
+        if root.directory-launch: Rectangle {
+            width: max(224px, parent.width/3);
+            height: 88px;
+            x: parent.width - self.width - 20px;
+            y: parent.height - self.height - 56px;
+            background:Theme.card-bg;border-width:1px;border-color:Theme.accent;
+            VerticalLayout {padding:12px;spacing:6px;
+                Label {text:Servers.discovery-launch-name;font-weight:700;}
+                HorizontalLayout {spacing:7px;
+                    Label {horizontal-stretch:1;text:root.launch-progress>0?round(clamp(root.launch-progress,0,1)*100)+"%":"Preparing…";}
+                    PixelButton {text:"Cancel";custom-height:28px;clicked=>{root.cancel-launch();}}
+                }
+            }
+            Rectangle {x:0px;y:parent.height - 2px;height:2px;width:parent.width * clamp(root.launch-progress,0,1);background:Theme.accent;}
+        }
+        if !root.directory-launch: Rectangle {
+            width: max(224px, parent.width / 3);
+            height: Servers.selected < 0 ? 64px : Servers.rows[Servers.selected].friend-count>0 && !Social.streamer ? 156px : 136px;
+            x: parent.width - self.width - 20px;
+            y: parent.height - self.height - 56px - root.reveal * 48px;
+            background: Theme.main-bg.with-alpha(0.9);
+            border-color: Servers.selected>=0 && Servers.rows[Servers.selected].state!="" ? Theme.border-hover : Theme.accent;
+            border-width: 1px;
+            if Servers.selected>=0: Perimeter {entry:Servers.rows[Servers.selected];}
+            if Servers.selected < 0: PixelButton {
+                x: 14px; width: parent.width - 28px; custom-height: 34px;
+                text: "Add Server"; primary: true;
+                clicked => { Servers.open(-1); }
+            }
+            if Servers.selected >= 0: VerticalLayout {
+                padding: 14px; spacing: 12px;
+                Identity { entry: Servers.rows[Servers.selected]; }
+                Controls { index: Servers.selected; entry: Servers.rows[Servers.selected]; launching: root.launching; }
+            }
+        }
+        if Servers.step == 0: Rectangle {
+            width: 220px; height: 48px; y: parent.height - self.height;
+            // A single cue avoids continuous redraws on software-rendered desktops.
+            property <int> cue-step: 0;
+            Timer {
+                running: root.ready && Theme.smooth-animations && !Servers.expanded && parent.cue-step < 2;
+                interval: 480ms;
+                triggered => { parent.cue-step += 1; }
+            }
+            Label {
+                text: "⌃"; font-family: Theme.icon-font-family;
+                font-size: 19px; horizontal-alignment: center;
+                y: Theme.smooth-animations && (parent.cue-step == 1 || hint.has-hover) ? 0px : 4px;
+                height: 20px;
+                animate y { duration: Theme.smooth-animations ? 350ms : 0ms; easing: ease-in-out; }
+            }
+            Label {
+                text: "Scroll up to see all servers";
+                horizontal-alignment: center;
+                y: 22px; height: 16px; font-size: 11px;
+                color: hint.has-hover ? Theme.accent : Theme.text-primary;
+            }
+            hint := TouchArea { clicked => { Servers.expanded = true; } }
+        }
+    }
+    if root.reveal > 0: Browser {
+        wheel-locked:root.wheel-locked;
+        wheel-continued=>{root.lock-wheel();}
+        launching: root.launching;
+        opacity: root.reveal;
+        y: (1 - root.reveal) * min(root.height * 0.34, 240px);
+        height: root.height;
+    }
+    if Servers.step > 0: ServerWizard {}
+}

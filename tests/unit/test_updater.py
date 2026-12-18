@@ -140,7 +140,11 @@ def test_apply_patch_rejects_tampered_signature(tmp_path):
         apply_patch(tampered, target)
 
 
-def test_handle_system_check_updates_integration():
+def test_handle_system_check_updates_integration(monkeypatch):
+    from unittest.mock import Mock
+    response = Mock()
+    response.json.return_value = {"tag_name": "v99.0.0", "assets": []}
+    monkeypatch.setattr("nlc.background_update.requests.get", lambda *a, **kw: response)
     from agent import handle_system_check_updates
     res = handle_system_check_updates()
     assert res.get("status") == "success"

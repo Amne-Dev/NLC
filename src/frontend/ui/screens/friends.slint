@@ -1,0 +1,363 @@
+import {Social, SocialGate,SocialSettings} from "../social.slint";
+import { Theme } from "../theme.slint";
+import { PixelButton } from "../components.slint";
+import { Servers, Label } from "server_state.slint";
+
+export struct FriendRow {
+    id:string, tag:string, kind:string, activity:string, description:string, joinable:bool,
+    verified:bool, head:image, group:string, server-key:string,
+}
+export struct ShareRule { address:string, mode:string }
+export global Friends {
+    in-out property <[FriendRow]> rows;
+    in-out property <[ShareRule]> rules;
+    in-out property <string> tag;
+    in-out property <string> tab: "All";
+    in-out property <string> search;
+    in-out property <string> status: "Online";
+    in-out property <string> custom;
+    in-out property <string> activity;
+    in-out property <bool> auto-away:true;
+    in-out property <bool> idle;
+    out property <string> mode: !self.connected?"Offline":Social.streamer?"Invisible":self.idle && self.status=="Online"?"Away":self.status;
+    out property <color> presence-color:self.mode=="DND"?#e45353:self.mode=="Away"?Theme.warning:self.mode=="Private"?#a281f5:self.mode=="Invisible" || self.mode=="Offline"?Theme.text-muted:Theme.success;
+    out property <string> visible-activity:self.mode=="Invisible" || self.mode=="Offline"?"Offline":self.mode=="Private"?"Online":self.mode=="Away"?"Away":self.activity==""?"In launcher":self.activity;
+    out property <string> visible-custom:self.mode=="Invisible" || self.mode=="Offline"?"":self.custom;
+    in-out property <string> sharing: "Private";
+    in-out property <string> links;
+    in-out property <bool> connected;
+    in-out property <bool> paused;
+    in-out property <bool> requests;
+    in-out property <bool> versions;
+    in-out property <bool> alerts;
+    in-out property <int> pending;
+    in-out property <int> online;
+    in-out property <int> total;
+    in-out property <string> join-id;
+    in-out property <string> destination;
+    in-out property <string> game;
+    in-out property <string> installation;
+    in-out property <string> notice;
+    pure callback characters(string)->int;
+    callback feedback(string,string,string);
+    changed notice=>{if self.notice!="" {self.feedback("identity","Friends",self.notice);self.notice="";}}
+    callback send(string,string,string,string,bool);
+    callback filter(string,string);
+    pure callback rule(string,[ShareRule]) -> string;
+    public function act(op:string,id:string,value:string) { self.send(op,id,value,"",false); }
+    public function pref(key:string,value:string) { self.act("prefs",key,value); }
+    public function select(tab:string) {
+        self.tab=tab; self.search=""; self.notice=""; self.join-id=""; self.filter(tab,"");
+    }
+}
+
+component Input inherits Rectangle {
+    in-out property <string> value;
+    in property <string> hint;
+    in property <bool> secret;
+    callback edit(string);
+    height: 34px; min-width: 50px; horizontal-stretch: 1;
+    background: Theme.input-bg; border-width: 1px;
+    border-color: field.has-focus ? Theme.accent : Theme.border-hover;
+    if root.value=="": Label { x:10px; width:parent.width - 20px; text:root.hint; color:Theme.text-muted; }
+    field := TextInput {
+        x:10px; width:parent.width - 20px; height:parent.height;
+        text <=> root.value; color:Theme.text-primary; single-line:true;
+        input-type: root.secret ? password : text;
+        vertical-alignment:center; font-family:Theme.font-family; font-size:12px;
+        edited => { root.edit(self.text); }
+    }
+}
+export component CopyTag inherits Rectangle {
+    min-width: tag.preferred-width + 22px;
+    preferred-width: self.min-width;
+    tag:=Label {
+        x:0px; width:self.preferred-width;
+        text:Friends.tag; font-size:11px;
+        color:hit.has-hover ? Theme.accent : Theme.text-secondary;
+    }
+    Path {
+        x:tag.width + 7px; y:(parent.height - 12px) / 2;
+        width:11px; height:12px; stroke:tag.color; stroke-width:1px;
+        commands:"M 3 3 H 10 V 11 H 3 Z M 1 8 H 0 V 0 H 7 V 1";
+    }
+    hit:=TouchArea {
+        accessible-role:button; accessible-label:"Copy Friends ID "+Friends.tag;
+        mouse-cursor:pointer;
+        clicked=>{Friends.act("copy","",Friends.tag);}
+    }
+}
+component Action inherits PixelButton {
+    custom-height:30px; custom-font-size:11px;
+}
+component Hint inherits Label { font-size:11px; color:Theme.text-secondary; height:20px; }
+export component ServerPrivacy inherits HorizontalLayout {
+    in property <string> address;
+    spacing:6px;
+    Label { text:"Friends"; horizontal-stretch:1; }
+    for mode in ["Default","Share","Multiplayer","Private"]: Action {
+        text:mode=="Multiplayer" ? "Hide server" : mode;
+        primary: Friends.rule(root.address,Friends.rules)==mode;
+        enabled:Friends.connected;
+        clicked => { Friends.send("prefs","exception",mode,root.address,false); }
+    }
+}
+component Privacy inherits Flickable {
+    property <string> linking;
+    content-width:self.width;
+    content-height: settings.preferred-height + 20px;
+    settings := VerticalLayout {
+        width:root.width; height:self.preferred-height; y:0px; spacing:10px;
+        Label { text:"Presence"; font-size:15px; height:22px; }
+        HorizontalLayout {
+            spacing:6px; alignment:start;
+            for mode in ["Online","Away","DND","Private","Invisible"]: Action {
+                text:mode; primary:Friends.status==mode; clicked => { Friends.pref("status",mode); }
+            }
+        }
+        Action {text:"Auto Away after 10 minutes   "+(Friends.auto-away?"On":"Off");clicked=>{Friends.pref("autoAway",Friends.auto-away?"false":"true");}}
+        Hint { text:"Private shows only Online. Invisible shows Offline."; }
+        Label { text:"Server sharing"; font-size:15px; height:22px; }
+        HorizontalLayout {
+            spacing:6px; alignment:start;
+            for mode in ["Private","Multiplayer","Share"]: Action {
+                text: mode=="Share" ? "Allow joining" : mode=="Multiplayer" ? "Hide server" : "Private";
+                primary:Friends.sharing==mode; clicked => { Friends.pref("sharing",mode); }
+            }
+        }
+        Label {
+            text: "Allow joining shares public servers with accepted friends. Hide server shows multiplayer only. Private hides multiplayer activity.";
+            color:Theme.text-secondary; wrap:word-wrap; font-size:11px; height:46px;
+        }
+        for toggle in [{name:"Pause all server sharing",key:"paused",on:Friends.paused},
+            {name:"Show version and loader",key:"versions",on:Friends.versions},
+            {name:"Accept friend requests",key:"requests",on:Friends.requests},
+            {name:"Friend notifications",key:"notifications",on:Friends.alerts}]: HorizontalLayout {
+            Label { text:toggle.name; horizontal-stretch:1; }
+            Action { text:toggle.on?"On":"Off"; primary:toggle.on; clicked => { Friends.pref(toggle.key,toggle.on?"false":"true"); } }
+        }
+        Label { text:"Server overrides"; font-size:15px; height:22px; }
+        Hint { text:"Default follows server sharing. Pause overrides every rule."; }
+        for rule in Friends.rules: VerticalLayout {
+            Hint { text:rule.address; }
+            ServerPrivacy { address:rule.address; }
+        }
+        SocialSettings {}
+        Label { text:"Identity and devices"; font-size:15px; height:24px; }
+        Hint { text: Friends.links=="" ? "Local identity • Back up your recovery key" : "Linked to " + Friends.links; }
+        HorizontalLayout {
+            spacing:6px; alignment:start;
+            for provider in ["Microsoft","Ely.by"]: Action {
+                text:"Link "+provider; clicked => { root.linking=provider; }
+            }
+            Action { text:"Copy recovery key"; clicked => { Friends.act("export","",""); } }
+        }
+        if root.linking!="": VerticalLayout {
+            spacing:6px;
+            Label {text:"Link "+root.linking+" to "+Friends.tag+"? Move link replaces an existing link. After the first move, changes are locked for seven days.";wrap:word-wrap;height:54px;font-size:11px;}
+            HorizontalLayout {spacing:6px;alignment:start;
+                Action {text:"Cancel";clicked=>{root.linking="";}}
+                Action {text:"Link account";primary:true;clicked=>{Friends.act("link","",root.linking);root.linking="";}}
+                Action {text:"Move link";clicked=>{Friends.act("relink","",root.linking);root.linking="";}}
+            }
+        }
+        if Social.choices.length>1: Action {text:"Change ID for this Minecraft profile";clicked=>{Social.chooser=true;}}
+        HorizontalLayout {
+            spacing:6px;
+            name := Input { hint:"New name"; }
+            Action { text:"Rename"; clicked => { Friends.act("rename","",name.value); } }
+        }
+        Hint { text:"Names can change once every seven days."; }
+        HorizontalLayout {
+            spacing:6px; alignment:start;
+            Action { text:"Sign out other devices"; clicked => { Friends.act("revoke","",""); } }
+            Action { text:"Delete identity"; danger:true; clicked => { Friends.select("Delete"); } }
+        }
+    }
+}
+component Join inherits VerticalLayout {
+    callback create();
+    property <bool> save;
+    spacing:8px;
+    Label { text:Friends.destination; font-size:16px; height:24px; }
+    Hint { text:Friends.game==""?"Choose an installation":Friends.game+"  /  Choose an installation"; }
+    list := Flickable {
+        vertical-stretch:1; content-width:self.width; content-height:Servers.installations.length * 46px;
+        for item[i] in Servers.installations: Rectangle {
+            y:i * 46px; width:list.width; height:42px;
+            background: Friends.installation==item.id ? Theme.accent-subtle : Theme.card-bg;
+            border-width:1px; border-color: Friends.installation==item.id ? Theme.accent : Theme.border;
+            Label { x:10px; width:parent.width - 20px; text:item.name+"   /   "+Servers.version(item.version)+" "+item.loader; }
+            TouchArea { clicked => { Friends.installation=item.id; } }
+        }
+    }
+    HorizontalLayout {
+        spacing:6px;
+        Action { text:root.save?"✓ Save server":"Save server"; primary:root.save; clicked => { root.save=!root.save; } }
+        Action { text:"New installation"; clicked => { root.create(); } }
+        Rectangle { horizontal-stretch:1; }
+        Action { text:"Cancel"; clicked => { Friends.join-id=""; } }
+        Action { text:"Join"; primary:true; enabled:Friends.installation!="" && Friends.connected;
+            clicked => { Friends.send("launch",Friends.join-id,Friends.installation,"",root.save); } }
+    }
+}
+component Contact inherits Rectangle {
+    in property <FriendRow> item;
+    property <bool> menu;
+    changed item => { menu=false; }
+    background:Theme.card-bg;
+    HorizontalLayout {
+        padding:10px; spacing:10px;
+        Rectangle {
+            width:36px;
+            Image { width:34px; height:34px; source:root.item.head.width>0 ? root.item.head : @image-url("../../../../icons/icon_offline_monochrome.png"); image-rendering:pixelated; }
+            Rectangle {
+                x:26px; y:28px; width:12px; height:12px; border-width:2px; border-color:Theme.card-bg;
+                background: root.item.activity=="Away"?Theme.warning:root.item.group=="Playing"?Theme.accent:
+                    root.item.group=="Online"?Theme.success:Theme.text-muted;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch:1;
+            Label { text:root.item.tag+(root.item.verified?"  ✓":""); font-size:13px; }
+            Label { text:root.item.description; font-size:10px; color:Theme.text-secondary; }
+        }
+        VerticalLayout {
+            alignment:center;
+            HorizontalLayout {
+                spacing:6px;
+                if root.item.kind=="friend" && !root.menu: Action {
+                    text:"Chat";clicked=>{Social.active=true; Social.open(root.item.id);}
+                }
+                if root.item.kind=="friend" && !root.menu && root.item.joinable: Action {
+                    text:"Join"; primary:true; clicked => { Friends.act("join",root.item.id,""); }
+                }
+                if root.item.kind=="received" && !root.menu: Action {
+                    text:"Accept"; primary:true; clicked => { Friends.act("accept",root.item.id,""); }
+                }
+                if root.item.kind=="blocked": Action {
+                    text:"Unblock"; clicked => { Friends.act("unblock",root.item.id,""); }
+                }
+                if root.item.kind=="sent" || root.item.kind=="received" || root.menu: Action {
+                    text:root.item.kind=="received"?"Decline":root.item.kind=="sent"?"Cancel":"Remove";
+                    clicked => { Friends.act("remove",root.item.id,""); }
+                }
+                if root.menu: Action {
+                    text:"Block"; danger:true; clicked => { Friends.act("block",root.item.id,""); }
+                }
+                if root.item.kind=="friend" || root.item.kind=="received": Action {
+                    text:root.menu?"×":"•••"; clicked => { root.menu=!root.menu; }
+                }
+            }
+        }
+    }
+}
+
+export component FriendsScreen inherits Rectangle {
+    in property <string> username;
+    in property <bool> privacy;
+    in property <bool> streamer;
+    callback create();
+    property <bool> recovery;
+    background:Theme.main-bg;
+    VerticalLayout {
+        padding:min(28px,root.width * 0.04); spacing:10px;
+        HorizontalLayout {
+            spacing:6px;
+            Label { height:32px; text:root.privacy?"Friends & Privacy":"Friends"; font-size:20px; horizontal-stretch:1; }
+            if Friends.tag!="" && !root.privacy: Action {text:Social.unread>0?"Chat "+Social.unread:"Chat";clicked=>{Social.active=true;Social.open("");}}
+            if Friends.tag!="": CopyTag {height:32px;horizontal-stretch:0;}
+            if Friends.connected && !root.privacy: Action {
+                text:Friends.tab=="Privacy"?"Back":root.streamer?"Hidden":Friends.status+"  ›";
+                clicked => { Friends.select(Friends.tab=="Privacy"?"All":"Privacy"); }
+            }
+            if !Friends.connected && Friends.tag!="": Action { text:"Retry"; clicked => { Friends.act("retry","",""); } }
+        }
+        if root.streamer || (!Friends.connected && Friends.tag!=""): Hint {
+            color:Theme.warning; text:root.streamer?"Streamer Mode hides your activity.":"Offline • Showing cached friends";
+        }
+        if !Social.accepted || Friends.tag=="" || (!Friends.connected && root.recovery): Flickable {
+            vertical-stretch:1; content-width:self.width;
+            content-height:max(self.height,card.height);
+            card:=Rectangle {
+                width:min(500px,parent.width); height:setup.preferred-height;
+                x:(parent.width - self.width) / 2; y:max(0px,(parent.height - self.height) / 2);
+                background:Theme.card-bg; border-width:1px; border-color:Theme.border;
+                setup:=VerticalLayout {
+                    padding:18px; spacing:10px;
+                    if !Social.accepted: SocialGate {}
+                    if Social.accepted: VerticalLayout {
+                        spacing:10px;
+                        HorizontalLayout {spacing:10px;height:32px;
+                            Image {source:@image-url("../../../../icons/2x/beacon.png");width:28px;height:28px;image-rendering:pixelated;}
+                            Label {text:"Play together";font-size:17px;horizontal-stretch:1;}
+                        }
+                        Hint {text:"Choose a name for your Name#0000 ID.";}
+                        HorizontalLayout {spacing:8px;
+                            nick:=Input {hint:"Player name";value:root.username=="No Account"?"":root.username;}
+                            Action {text:"Enable Friends";primary:true;clicked=>{Friends.act("register","",nick.value);}}
+                        }
+                        Label {text:"Friends see your name and skin. Server sharing starts private.";wrap:word-wrap;height:34px;font-size:11px;color:Theme.text-secondary;}
+                        Rectangle {height:1px;background:Theme.border;}
+                        HorizontalLayout {spacing:8px;height:24px;
+                            Image {source:@image-url("../../../../icons/2x/chiseled_bookshelf_occupied.png");width:20px;height:20px;image-rendering:pixelated;}
+                            Label {text:"Use an existing ID";horizontal-stretch:1;}
+                        }
+                        HorizontalLayout {spacing:6px;alignment:start;
+                            for provider in ["Microsoft","Ely.by"]: Action {
+                                text:provider;clicked=>{Friends.act("login","",provider);}
+                            }
+                            if Social.choices.length>0: Action {text:"Saved IDs";clicked=>{Social.chooser=true;}}
+                        }
+                        HorizontalLayout {spacing:8px;
+                            key:=Input {hint:"Recovery key";secret:true;}
+                            Action {text:"Restore";clicked=>{Friends.act("recover","",key.value);key.value="";}}
+                        }
+                    }
+                }
+            }
+        }
+        if Social.accepted && Friends.tag!="" && (Friends.connected || !root.recovery): VerticalLayout {
+            spacing:10px;
+            if !Friends.connected: Action { text:"Sign in or recover"; clicked => { root.recovery=true; } }
+            if Friends.join-id!="": Join { create => { root.create(); } }
+            if Friends.join-id=="" && Friends.tab=="Delete": VerticalLayout {
+                alignment:center; spacing:14px;
+                Label { text:"Permanently delete your Friends identity, links and friendships?"; wrap:word-wrap; height:46px; }
+                Action { text:"Cancel"; clicked => { Friends.select("All"); } }
+                Action { text:"Delete permanently"; danger:true; clicked => { Friends.act("delete","",""); } }
+            }
+            if Friends.join-id=="" && Friends.tab!="Delete" && (root.privacy || Friends.tab=="Privacy"): Privacy {}
+            if Friends.join-id=="" && Friends.tab!="Delete" && !root.privacy && Friends.tab!="Privacy": VerticalLayout {
+                spacing:10px;
+                HorizontalLayout {
+                    spacing:6px;
+                    add := Input { hint:"Exact Name#0000"; }
+                    Action { text:"+ Add friend"; enabled:Friends.connected; primary:true; clicked => { Friends.act("request","",add.value); add.value=""; } }
+                }
+                HorizontalLayout {
+                    spacing:5px; alignment:start;
+                    for tab[i] in ["All","Online","Requests","Blocked"]: Action {
+                        text:tab+(i==0?" "+Friends.total:i==1?" "+Friends.online:i==2?" "+Friends.pending:"");
+                        primary:Friends.tab==tab;
+                        clicked => { Friends.select(tab); feed.content-y=0px; }
+                    }
+                }
+                Input { hint:"Search friends"; value <=> Friends.search; edit(q) => { Friends.filter(Friends.tab,q); feed.content-y=0px; } }
+                feed := Flickable {
+                    vertical-stretch:1; content-width:self.width; content-height:max(self.height,Friends.rows.length * 88px);
+                    if Friends.rows.length==0: Label { width:feed.width; height:feed.height; horizontal-alignment:center; color:Theme.text-muted;
+                        text:Friends.search!=""?"No matches":Friends.tab=="Requests"?"No pending requests":Friends.tab=="Blocked"?"No blocked players":Friends.tab=="Online"?"No friends online":"Add a friend using their full ID above."; }
+                    for row[i] in Friends.rows: Rectangle {
+                        y:i * 88px; height:88px; width:feed.width;
+                        // Keep one extra contact on either side of the viewport.
+                        if self.y + feed.content-y > -176px && self.y + feed.content-y < feed.height + 88px: Rectangle {
+                            Hint { x:0px; y:0px; text:i==0 || Friends.rows[i - 1].group!=row.group ? row.group : ""; }
+                            Contact { y:22px; height:62px; width:parent.width; item:row; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

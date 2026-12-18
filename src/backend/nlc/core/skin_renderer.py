@@ -1,9 +1,19 @@
 import os
+import threading
 import time
 import math
 import logging
 from typing import Optional, Dict, Tuple
-import numpy as np
+# Skin transforms use tiny matrices. Extra BLAS workers reserve large scratch
+# buffers for no useful parallelism. Preserve an explicit user override.
+_default_threads = "OPENBLAS_NUM_THREADS" not in os.environ
+if _default_threads:
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+try:
+    import numpy as np
+finally:
+    if _default_threads:
+        os.environ.pop("OPENBLAS_NUM_THREADS", None)
 from PIL import Image, ImageDraw
 
 from nlc.storage.paths import RESAMPLE_NEAREST
@@ -607,6 +617,15 @@ class Model3DRenderer:
 
 
 class SkinRenderer3D:
+    _cache_lock = threading.Lock()
+    _generation = 0
+
+    @classmethod
+    def release_cache(cls):
+        with cls._cache_lock:
+            cls._generation += 1
+            cls._cached_renderers.clear()
+
     _cached_renderers: Dict[Tuple[str, Optional[str], str], Model3DRenderer] = {}
 
     @classmethod
@@ -619,9 +638,20 @@ class SkinRenderer3D:
         key = (os.path.abspath(skin_path) if skin_path else "",
                os.path.abspath(cape_path) if cape_path else None,
                model)
-        if key not in cls._cached_renderers:
-            cls._cached_renderers[key] = Model3DRenderer(skin_path, cape_path, model)
-        return cls._cached_renderers[key]
+        with cls._cache_lock:
+            generation = cls._generation
+            existing = cls._cached_renderers.get(key)
+            if existing is not None:
+                return existing
+
+        renderer = Model3DRenderer(skin_path, cape_path, model)
+        with cls._cache_lock:
+            # A frame may finish after the user has left Locker.
+            if generation == cls._generation:
+                if key not in cls._cached_renderers and len(cls._cached_renderers) >= 2:
+                    cls._cached_renderers.pop(next(iter(cls._cached_renderers)))
+                cls._cached_renderers[key] = renderer
+        return renderer
 
     @classmethod
     def render(

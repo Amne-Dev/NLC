@@ -38,6 +38,14 @@ def package_assets_archive(repo_root_dir: Path, dist_dir: Path, base_url: str) -
     out_zip = dist_dir / "assets.zip"
 
     with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        runtime = dist_dir / "_nlc_runtime"
+        if (dist_dir / "agent.exe").is_file():
+            if not any(runtime.glob("python*.dll")):
+                raise FileNotFoundError("Missing Windows agent runtime")
+            for p in sorted(runtime.rglob("*")):
+                if p.is_file():
+                    zf.write(p, p.relative_to(dist_dir).as_posix())
+
         # 1. assets/
         assets_dir = repo_root_dir / "assets"
         if assets_dir.is_dir():
@@ -102,12 +110,7 @@ def generate_cdc_for_file(file_path: Path, version: str, private_key_b64: str = 
         idx["runnerSha256"] = hashlib.sha256(runner_path.read_bytes()).hexdigest()
 
     if private_key_b64:
-        try:
-            sign_cdc_index(idx, private_key_b64)
-            print(f"    [+] Signed: {file_path.name}.cdc.json with Ed25519")
-        except Exception as exc:
-            print(f"    [!] Warning signing {file_path.name}.cdc.json: {exc}", file=sys.stderr)
-
+        sign_cdc_index(idx, private_key_b64)
     out_path = file_path.with_suffix(file_path.suffix + ".cdc.json")
     out_path.write_text(json.dumps(idx, indent=2), encoding="utf-8")
     print(f"    [+] Created: {out_path.name} ({idx['chunkCount']} chunks, target size: {idx['targetSize']} bytes)")
@@ -178,8 +181,10 @@ def main() -> int:
     try:
         assets_entry = package_assets_archive(repo_root, dist_dir, base_url)
         release_manifest["assets"] = assets_entry
+        release_manifest["runtime_required"] = (dist_dir / "agent.exe").is_file()
     except Exception as exc:
-        print(f"[!] Warning packaging assets archive: {exc}", file=sys.stderr)
+        print(f"[-] Failed to package required assets: {exc}", file=sys.stderr)
+        return 1
 
     manifest_path = dist_dir / "release_manifest.json"
     manifest_path.write_text(json.dumps(release_manifest, indent=2), encoding="utf-8")

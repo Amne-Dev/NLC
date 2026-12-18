@@ -36,6 +36,32 @@ def mock_launcher_env(tmp_path, monkeypatch):
     return {"config_dir": config_dir, "mc_dir": mc_dir}
 
 
+@pytest.mark.parametrize("kind,folder", [
+    ("mod", "mods"), ("resourcepack", "resourcepacks"), ("shader", "shaderpacks"),
+])
+def test_modrinth_destination_uses_only_ids(mock_launcher_env, monkeypatch, kind, folder):
+    import agent
+
+    root = mock_launcher_env["config_dir"]
+    installations = [
+        {"id": key, "name": "Same", "game_directory": str(root / key)}
+        for key in ("first", "second")
+    ]
+    monkeypatch.setattr(agent, "load_launcher_config", lambda: {"installations": installations})
+    monkeypatch.setattr(agent, "_load_modpacks_json", lambda: [{"id": "pack", "name": "second"}])
+    monkeypatch.setattr(agent, "emit_event", lambda *args: None)
+    downloads = []
+    monkeypatch.setattr(agent, "_download_file_atomic", lambda url, path, **kwargs: downloads.append(Path(path)))
+    payload = {"project_type": kind, "target_id": "second", "project_id": "fixture",
+               "url": "https://example.org/file.zip", "filename": "file.zip"}
+    result = agent.handle_modrinth_install_artifact(payload)
+    assert result["success"], result
+    assert downloads == [root / "second" / folder / "file.zip"]
+    installations.pop()
+    assert not agent.handle_modrinth_install_artifact(payload)["success"]
+    assert len(downloads) == 1
+
+
 def test_last_mod_deletion_returns_empty_and_no_leak(mock_launcher_env):
     """
     Verifies that when the last mod of a modpack is deleted,

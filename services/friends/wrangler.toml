@@ -1,0 +1,28 @@
+name = "nlc-friends"
+main = "index.ts"
+workers_dev = true
+preview_urls = false
+compatibility_date = "2026-01-01"
+[observability]
+enabled = false
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub"]
+
+[[durable_objects.bindings]]
+name = "MEDIA"
+class_name = "Media"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Media"]
+
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true

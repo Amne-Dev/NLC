@@ -75,6 +75,7 @@ def get_default_config() -> Dict[str, Any]:
         "neo_style": True,
         "theme_id": "dark_slate",
         "custom_accent": None,
+        "performance_preset": "quality",
         "animations_enabled": True,
         "enable_walking_mobs": True,
         "minimize_to_tray": True,
@@ -94,6 +95,11 @@ def get_default_config() -> Dict[str, Any]:
             dict(DEFAULT_INSTALLATION, id=str(uuid.uuid4()))
         ],
         "active_installation_id": None,
+        "launch_interface": "Server Mode",
+        "launch_servers": [],
+        "server_view_mode": "grid",
+        "server_grid_columns": 0,
+        "selected_server_id": "",
         "addons": {
             "gh_sync": False,
             "playtime": {},
@@ -124,8 +130,6 @@ class ConfigManager:
         if data is None:
             logger.info("Initializing new configuration with defaults.")
             data = get_default_config()
-            if self.config_path.name == "launcher_config.json":
-                data["profiles"] = [{"name": "Steve", "type": "offline", "uuid": str(uuid.uuid4())}]
             self.save(data)
             return data
 

@@ -419,7 +419,7 @@ export component AddAccountModal inherits Rectangle {
                                 }
 
                                 back-ms-touch := TouchArea {
-                                    clicked => { root.mode = "select"; }
+                                    clicked => { if !root.is-busy { root.error-message = ""; root.mode = "select"; } }
                                 }
                             }
                         }
@@ -442,6 +442,7 @@ export component AddAccountModal inherits Rectangle {
 
                                 Text {
                                     text: root.ms-status;
+                                    wrap: word-wrap;
                                     color: Theme.text-secondary;
                                     font-family: Theme.font-family;
                                     font-size: 11px;
@@ -459,7 +460,7 @@ export component AddAccountModal inherits Rectangle {
                                     HorizontalLayout {
                                         alignment: center;
                                         Text {
-                                            text: root.ms-user-code != "" ? root.ms-user-code : "GENERATING CODE...";
+                                            text: root.ms-user-code != "" ? root.ms-user-code : root.ms-status.starts-with("Error") ? "Go back to retry" : "Waiting for code...";
                                             color: Theme.accent;
                                             font-family: Theme.font-family;
                                             font-size: 22px;
@@ -495,8 +496,9 @@ export component AddAccountModal inherits Rectangle {
                                         }
 
                                         copy-touch := TouchArea {
+                                            enabled: root.ms-user-code != "";
                                             clicked => {
-                                                root.copy-code(root.ms-user-code);
+                                                if root.ms-user-code != "" { root.copy-code(root.ms-user-code); }
                                             }
                                         }
                                     }
@@ -521,6 +523,7 @@ export component AddAccountModal inherits Rectangle {
                                         }
 
                                         link-touch := TouchArea {
+                                            enabled: root.ms-user-code != "";
                                             clicked => {
                                                 root.open-url(root.ms-verification-uri != "" ? root.ms-verification-uri : "https://microsoft.com/link");
                                             }
@@ -564,7 +567,7 @@ export component AddAccountModal inherits Rectangle {
                                 }
 
                                 back-ely-touch := TouchArea {
-                                    clicked => { root.mode = "select"; }
+                                    clicked => { if !root.is-busy { root.error-message = ""; root.mode = "select"; } }
                                 }
                             }
                         }
@@ -642,10 +645,11 @@ export component AddAccountModal inherits Rectangle {
                         // Error Banner
                         if root.error-message != "": Text {
                             text: root.error-message;
+                            wrap: word-wrap;
                             color: #E74C3C;
                             font-family: Theme.font-family;
                             font-size: 10px;
-                            wrap: word-wrap;
+
                         }
 
                         Rectangle { height: 6px; }
@@ -714,7 +718,7 @@ export component AddAccountModal inherits Rectangle {
                                 }
 
                                 back-off-touch := TouchArea {
-                                    clicked => { root.mode = "select"; }
+                                    clicked => { if !root.is-busy { root.error-message = ""; root.mode = "select"; } }
                                 }
                             }
                         }
@@ -775,6 +779,7 @@ export component AddAccountModal inherits Rectangle {
 
                         if root.error-message != "": Text {
                             text: root.error-message;
+                            wrap: word-wrap;
                             color: #E74C3C;
                             font-family: Theme.font-family;
                             font-size: 10px;
@@ -792,7 +797,7 @@ export component AddAccountModal inherits Rectangle {
                             HorizontalLayout {
                                 alignment: center;
                                 Text {
-                                    text: "Add Offline Profile";
+                                    text: root.is-busy ? "Creating profile..." : "Add Offline Profile";
                                     color: #FFFFFF;
                                     font-family: Theme.font-family;
                                     font-size: 11px;

@@ -1,0 +1,19 @@
+trial,mode,startup_ms,working_set_MiB,cpu_percent,processes,width,height,setup_dismissed,run_group
+1,performance,721,89.39,0.0,2,1936,1056,0,NLC after optimization
+1,quality,985,151.49,0.0,2,1936,1056,0,NLC after optimization
+2,quality,980,151.22,0.0,2,1936,1056,0,NLC after optimization
+2,performance,671,89.21,0.0,2,1936,1056,0,NLC after optimization
+3,performance,717,89.45,0.0,2,1936,1056,0,NLC after optimization
+3,quality,972,151.78,0.0,2,1936,1056,0,NLC after optimization
+4,quality,964,155.85,0.0,2,1936,1056,0,NLC after optimization
+4,performance,693,89.18,0.0,2,1936,1056,0,NLC after optimization
+5,performance,682,89.24,0.0,2,1936,1056,0,NLC after optimization
+5,quality,993,155.52,0.0,2,1936,1056,0,NLC after optimization
+6,quality,1022,152.88,0.0,2,1936,1056,0,NLC after optimization
+6,performance,666,89.27,0.0,2,1936,1056,0,NLC after optimization
+1,prism,468,61.03,0.0,1,1936,1056,1,Original comparison
+2,prism,414,60.99,0.0,1,1936,1056,1,Original comparison
+3,prism,1453,60.94,0.0,1,1936,1056,1,Original comparison
+4,prism,689,60.93,0.0,1,1936,1056,1,Original comparison
+5,prism,413,61.07,0.0,1,1936,1056,1,Original comparison
+6,prism,611,60.98,0.0,1,1936,1056,1,Original comparison

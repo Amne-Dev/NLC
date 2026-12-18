@@ -1,3 +1,4 @@
+import { Skeleton } from "../skeleton.slint";
 import { Theme } from "../theme.slint";
 
 import { PixelButton, PixelSwitch, RamSlider, SearchInput } from "../components.slint";
@@ -393,11 +394,23 @@ component ThemeCard {
 
 
 
+export global Updates {
+    in-out property <string> phase:"idle";
+    in-out property <string> detail:"Check for a newer release.";
+    in-out property <string> version;
+    in-out property <string> notes;
+    in-out property <float> percent:-1;
+    callback command(string);
+    callback set-speed(string);
+    callback probe();
+    in-out property <string> compatibility:"Checking compatibility…";
+}
 export component SettingsScreen {
     in-out property <image> launcher-logo: @image-url("../../../../logo.png");
 
     in-out property <string> current-category: "General";
 
+    in-out property <bool> server-mode: true;
     in-out property <string> post-launch-action: "Minimise to tray";
 
     in-out property <bool> close-on-launch: true;
@@ -410,6 +423,13 @@ export component SettingsScreen {
 
     in-out property <bool> show-launch-logs: true;
 
+    in property <bool> low-memory;
+    in property <bool> preset-pending;
+    in property <bool> preset-busy;
+    in property <bool> renderer-override;
+    callback choose-preset(bool);
+    callback choose-later();
+    callback restart-preset();
     in-out property <bool> smooth-animations: true;
 
     in-out property <bool> enable-walking-mobs: true;
@@ -447,9 +467,9 @@ export component SettingsScreen {
 
     in-out property <int> max-mod-downloads: 3;
 
-    in-out property <bool> throttle-downloads: false;
 
-    in-out property <int> max-download-speed-kb: 2048;
+
+    in-out property <int> max-download-speed-kb: 0;
 
     in-out property <bool> check-updates-startup: true;
 
@@ -486,8 +506,8 @@ export component SettingsScreen {
     in-out property <string> log-search-query: "";
     in-out property <string> log-stats-summary: "Ready";
 
-    in-out property <string> update-status-text: "Up to Date";
-    in-out property <string> update-status-description: "All core modules and CDC patches up-to-date.";
+    in-out property <string> update-status-text: "Launcher updates";
+    in-out property <string> update-status-description: "Manage updates and downloads.";
     in-out property <bool> is-checking-updates: false;
     in-out property <string> launcher-version-display: "4.0.6";
 
@@ -677,6 +697,23 @@ export component SettingsScreen {
                             }
 
 
+
+                            VerticalLayout {
+                                padding-left: 16px; padding-right: 16px; spacing: 8px;
+                                Text { text: "Launch Interface"; color: Theme.text-primary; font-size: 11px; font-weight: 700; }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    for mode[i] in ["Server Mode", "Classic Mode"]: PixelButton {
+                                        horizontal-stretch: 1;
+                                        text: mode;
+                                        primary: root.server-mode == (i == 0);
+                                        clicked => {
+                                            root.server-mode = i == 0;
+                                            root.setting-string-changed("launch_interface", mode);
+                                        }
+                                    }
+                                }
+                            }
 
                             // Post-Launch Behavior 4-Way Selector
 
@@ -989,6 +1026,50 @@ export component SettingsScreen {
 
 
 
+                    VerticalLayout {
+                        spacing: 8px;
+                        HorizontalLayout {
+                            Text { text: "Performance"; color: Theme.text-primary; font-family: Theme.font-family; font-size: 13px; }
+                            Text {
+                                text: root.preset-busy ? "Saving..." : (root.low-memory == root.smooth-animations || root.low-memory == root.enable-walking-mobs) ? "Customized" : "";
+                                color: Theme.accent; font-family: Theme.font-family; font-size: 10px;
+                                horizontal-alignment: right;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            for low in [false, true]: Rectangle {
+                                property <bool> chosen: root.low-memory == low;
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                height: 86px;
+                                background: preset-touch.has-hover ? Theme.button-dark : Theme.card-bg;
+                                border-width: 1px;
+                                border-color: self.chosen ? Theme.accent : Theme.border;
+                                VerticalLayout {
+                                    padding: 10px; spacing: 5px;
+                                    HorizontalLayout {
+                                        spacing: 8px; height: 20px;
+                                        Image { width: 20px; height: 20px; image-rendering: pixelated;
+                                            source: low ? @image-url("../../../../icons/slime_block.png") : @image-url("../../../../icons/diamond_block.png"); }
+                                        Text { text: low ? "Performance" : "Quality"; color: Theme.text-primary; font-family: Theme.font-family; vertical-alignment: center; font-size: 12px; }
+                                        Rectangle { width: 10px; height: 10px; border-radius: 5px; border-width: 1px; border-color: Theme.accent; background: root.low-memory == low ? Theme.accent : transparent; }
+                                    }
+                                    Text { text: low ? "Lower memory use. Load images as needed." : "Smoother motion. Preload images.";
+                                        font-size: 10px; font-family: Theme.font-family; color: Theme.text-secondary; wrap: word-wrap; }
+                                }
+                                preset-touch := TouchArea { enabled: !root.preset-busy; mouse-cursor: pointer; clicked => {root.choose-preset(low);} }
+                            }
+                        }
+                        if root.renderer-override: Text { text: "SLINT_BACKEND controls rendering for this session."; color: Theme.text-secondary; font-family: Theme.font-family; font-size: 10px; wrap: word-wrap; }
+                        if root.preset-pending && !root.renderer-override: HorizontalLayout {
+                            spacing: 8px; height: 30px;
+                            Text { text: "Restart to switch renderer."; color: Theme.text-secondary; font-family: Theme.font-family; font-size: 10px; vertical-alignment: center; }
+                            PixelButton { text: "Later"; clicked => { root.choose-later(); } }
+                            PixelButton { text: "Restart now"; clicked => { root.restart-preset(); } }
+                        }
+                    }
+
                     // Section: GUI SCALE
                     Rectangle {
                         background: Theme.card-bg;
@@ -1101,7 +1182,7 @@ export component SettingsScreen {
 
                             SettingToggleRow {
 
-                                title: "Enable Smooth Transitions & Micro-Animations (60 FPS)";
+                                title: "Smooth transitions and animations";
 
                                 description: "Turn off for instant 0ms state changes.";
 
@@ -2227,6 +2308,32 @@ export component SettingsScreen {
 
                 // =============================================================
 
+                if root.current-category=="Updates": VerticalLayout {
+                    spacing:12px;
+                    SettingToggleRow {
+                        title:"Automatic background updates";description:"Check on startup and pause while Minecraft is active.";
+                        checked:root.check-updates-startup;toggled(v)=>{root.check-updates-startup=v;root.setting-toggled("check_updates_startup",v);}
+                    }
+                    Rectangle {height:164px;background:Theme.card-bg;border-color:Theme.border;border-width:1px;
+                        VerticalLayout {padding:16px;spacing:8px;
+                            Text {text:"Installed  "+root.launcher-version-display+(Updates.version!=""?"     Latest  "+Updates.version:"");color:Theme.text-secondary;font-family:Theme.font-family;font-size:11px;}
+                            if Updates.phase=="checking" && Updates.version=="": Skeleton {height:48px;tile-height:48px;messages:true;}
+                            if Updates.phase!="checking" || Updates.version!="": Text {text:Updates.detail;wrap:word-wrap;height:48px;color:Theme.text-primary;font-family:Theme.font-family;font-size:12px;}
+                            Rectangle {height:4px;background:Theme.input-bg;Rectangle {x:0px;width:parent.width*clamp(Updates.percent/100,0,1);background:Theme.accent;}}
+                            HorizontalLayout {alignment:start;spacing:6px;
+                                if Updates.phase=="ready": PixelButton {text:"Restart & Update";primary:true;clicked=>{Updates.command("install");}}
+                                if Updates.phase=="downloading" || Updates.phase=="game": PixelButton {text:"Pause";clicked=>{Updates.command("pause");}}
+                                if Updates.phase=="paused": PixelButton {text:"Resume";primary:true;clicked=>{Updates.command("resume");}}
+                                if Updates.phase=="manual": PixelButton {text:"Open release";clicked=>{Updates.command("manual");}}
+                                if Updates.phase=="installed" || Updates.phase=="idle" || Updates.phase=="current" || Updates.phase=="failed" || Updates.phase=="manual": PixelButton {text:Updates.phase=="failed"?"Retry":"Check now";clicked=>{root.check-updates();}}
+                            }
+                        }
+                    }
+                    SettingActionRow {title:"Shared bandwidth limit";description:"Game and mod downloads take priority.";button-text:"Downloads";clicked=>{root.current-category="Downloads";}}
+                    if Updates.notes!="": Text {text:Updates.notes;wrap:word-wrap;color:Theme.text-secondary;font-family:Theme.font-family;font-size:12px;}
+                    SettingActionRow {title:"GitHub";description:"View source code, releases and issues.";button-text:"Open GitHub";clicked=>{root.open-github();}}
+                }
+
                 if root.current-category == "Downloads": VerticalLayout {
 
                     alignment: start;
@@ -2321,36 +2428,27 @@ export component SettingsScreen {
 
 
 
-                            SettingToggleRow {
-
-                                title: "Throttle Download Bandwidth";
-
-                                description: "Limit maximum download speed to avoid saturating network.";
-
-                                checked: root.throttle-downloads;
-
-                                toggled(v) => { root.throttle-downloads = v; root.setting-toggled("throttle_downloads", v); }
-
-                            }
-
-
-
-                            SettingActionRow {
-
-                                title: "Maximum Speed (KB/s)";
-
-                                description: "Rate limit threshold applied when bandwidth throttling is enabled.";
-
-                                button-text: root.max-download-speed-kb + " KB/s";
-
-                                clicked => {
-
-                                    root.max-download-speed-kb = root.max-download-speed-kb >= 16384 ? 1024 : root.max-download-speed-kb * 2;
-
-                                    root.setting-int-changed("max_download_speed_kb", root.max-download-speed-kb);
-
+                            VerticalLayout {
+                                padding-left:16px; padding-right:16px; spacing:6px;
+                                Text {text:"Download speed limit";font-family:Theme.font-family;font-size:13px;color:Theme.text-primary;}
+                                HorizontalLayout {
+                                    height:32px;spacing:8px;
+                                    Rectangle {
+                                        horizontal-stretch:1; background:Theme.input-bg; border-width:1px;
+                                        border-color:speed.has-focus?Theme.accent:Theme.border-hover;
+                                        if speed.text=="": Text {x:10px;text:"Unlimited";vertical-alignment:center;color:Theme.text-muted;font-size:11px;font-family:Theme.font-family;}
+                                        speed:=TextInput {
+                                            x:10px;width:parent.width - 20px;single-line:true;input-type:number;
+                                            text:root.max-download-speed-kb>0?root.max-download-speed-kb:"";
+                                            vertical-alignment:center;font-family:Theme.font-family;font-size:12px;color:Theme.text-primary;
+                                            accepted=>{Updates.set-speed(self.text);}
+                                        }
+                                    }
+                                    Text {text:"KB/s";font-family:Theme.font-family;font-size:11px;color:Theme.text-secondary;vertical-alignment:center;}
+                                    PixelButton {text:"Apply";primary:true;clicked=>{Updates.set-speed(speed.text);}}
+                                    PixelButton {text:"Unlimited";clicked=>{speed.text="";Updates.set-speed("");}}
                                 }
-
+                                Text {text:root.max-download-speed-kb>0?"Current limit: "+root.max-download-speed-kb+" KB/s":"No speed limit";color:Theme.text-secondary;font-size:11px;font-family:Theme.font-family;}
                             }
 
                         }
@@ -2425,9 +2523,9 @@ export component SettingsScreen {
 
                                 description: "Check GitHub for newer releases and download assets.";
 
-                                button-text: "Check Updates Now";
+                                button-text: "Updates";
 
-                                clicked => { root.check-updates(); }
+                                clicked => { root.current-category="Updates"; }
 
                             }
 
@@ -3710,6 +3808,16 @@ export component SettingsScreen {
 
                     spacing: 16px;
 
+                    VerticalLayout {
+                        init=>{Updates.probe();}
+                        spacing:8px;
+                        HorizontalLayout {spacing:8px;
+                            Text {text:"System compatibility";font-family:Theme.font-family;font-size:14px;color:Theme.text-primary;horizontal-stretch:1;vertical-alignment:center;}
+                            PixelButton {text:"Refresh";clicked=>{Updates.probe();}}
+                            PixelButton {text:"Copy report";clicked=>{root.export-diagnostics();}}
+                        }
+                        Text {text:Updates.compatibility;wrap:word-wrap;font-family:Theme.font-family;font-size:11px;color:Theme.text-secondary;}
+                    }
                     Rectangle {
 
                         background: Theme.card-bg;
@@ -4114,7 +4222,7 @@ export component SettingsScreen {
 
                                 Text {
 
-                                    text: "Version: 4.1.0  |  Native Rust & Python Core  |  BSD-3-Clause License\nFast, lightweight Minecraft launcher supporting Vanilla, Fabric, Forge, NeoForged, and Modrinth modpacks.";
+                                    text: "Version: 4.2.0  |  Native Rust & Python Core  |  BSD-3-Clause License\nFast, lightweight Minecraft launcher supporting Vanilla, Fabric, Forge, NeoForged, and Modrinth modpacks.";
 
                                     color: Theme.text-secondary;
 
@@ -4198,9 +4306,9 @@ export component SettingsScreen {
 
                                 description: root.update-status-description;
 
-                                button-text: root.is-checking-updates ? "Checking..." : "Check Now";
+                                button-text:"Updates";
 
-                                clicked => { root.check-updates(); }
+                                clicked => { root.current-category="Updates"; }
 
                             }
 

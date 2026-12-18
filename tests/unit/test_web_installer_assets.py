@@ -85,6 +85,19 @@ def temp_workspace(tmp_path: Path):
     }
 
 
+def test_one_folder_agent_requires_runtime(temp_workspace):
+    root, dist = temp_workspace["root"], temp_workspace["dist"]
+    (dist / "agent.exe").write_bytes(b"agent")
+    with pytest.raises(FileNotFoundError):
+        package_assets_archive(root, dist, "https://example.com")
+    runtime = dist / "_nlc_runtime"
+    runtime.mkdir()
+    (runtime / "python314.dll").write_bytes(b"runtime")
+    package_assets_archive(root, dist, "https://example.com")
+    with zipfile.ZipFile(dist / "assets.zip") as archive:
+        assert archive.read("_nlc_runtime/python314.dll") == b"runtime"
+
+
 def test_package_assets_archive_option_a(temp_workspace):
     """Verifies Option A bundling: core assets, icons, skins, thumbnails, default wallpapers included; non-default excluded."""
     mock_root = temp_workspace["root"]

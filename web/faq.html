@@ -40,7 +40,7 @@
       "name": "Where do I download the official Ny-Luna Core launcher?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Official installers are published on the GitHub Releases page: https://github.com/Amne-Dev/NLC/releases. For Windows, download NLCSetup.exe or NLCSetup-Offline.exe. For Linux, download the universal AppImage (NewLauncher-4.1.0-x86_64.AppImage), use the one-line curl installer script, or install via the Arch Linux PKGBUILD."
+        "text": "Official installers are published on the GitHub Releases page: https://github.com/Amne-Dev/NLC/releases. For Windows, download NLCSetup.exe or NLCSetup-Offline.exe. For Linux, download the universal AppImage (NewLauncher-4.2.0-x86_64.AppImage), use the one-line curl installer script, or install via the Arch Linux PKGBUILD."
       }
     },
     {
@@ -133,10 +133,10 @@
     },
     {
       "@type": "Question",
-      "name": "Why is Ny-Luna so much faster and lighter than other launchers?",
+      "name": "How can I reduce Ny-Luna’s memory use?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Ny-Luna Core is engineered with a pure native Rust frontend powered by Slint communicating asynchronously with a lightweight Python backend daemon over JSON-RPC IPC. It has zero heavy Chromium/Electron overhead, sub-millisecond tab switching, instant launch speeds, and minimal idle RAM usage (~30-50 MB)."
+        "text": "Choose Performance under Settings → Appearance and restart Ny-Luna. This preset releases unused images sooner and disables animations by default. Quality keeps more images ready for smoother navigation."
       }
     },
     {
@@ -282,7 +282,7 @@
             <p>Official installers are published directly on our website Download section and GitHub Releases: <a href="https://github.com/Amne-Dev/NLC/releases" target="_blank" rel="noopener">GitHub Releases</a>.</p>
 <ul>
   <li><strong>Windows:</strong> Download <code>NLCSetup.exe</code> (Web Installer with FastCDC streaming) or <code>NLCSetup-Offline.exe</code> (Standalone Offline Installer).</li>
-  <li><strong>Linux:</strong> Download the universal portable AppImage <code>NewLauncher-4.1.0-x86_64.AppImage</code>, run the one-line curl install script, or install via the Arch Linux PKGBUILD / AUR.</li>
+  <li><strong>Linux:</strong> Download the universal portable AppImage <code>NewLauncher-4.2.0-x86_64.AppImage</code>, run the one-line curl install script, or install via the Arch Linux PKGBUILD / AUR.</li>
 </ul>
 <p>Always verify SHA-256 checksums on the <a href="getting-started.html">Getting Started</a> page before running binaries.</p>
           </div>
@@ -563,7 +563,7 @@
               <div class="faq-q-header">
                 <span class="faq-category-badge">Performance & Tech</span>
               </div>
-              <h2 class="faq-q-title">Why is Ny-Luna so much faster and lighter than other launchers?</h2>
+              <h2 class="faq-q-title">How can I reduce Ny-Luna’s memory use?</h2>
             </div>
             <div class="faq-summary-actions">
               <button type="button" class="faq-copy-anchor" title="Copy link to this answer" aria-label="Copy direct link to question">
@@ -573,14 +573,8 @@
             </div>
           </summary>
           <div class="faq-body">
-            <p>Most third-party launchers are built with Electron, Chromium, or bloated web runtimes that consume 300+ MB of RAM just sitting in the background.</p>
-<p>Ny-Luna Core is engineered from the ground up with a <strong>decoupled architecture</strong>:</p>
-<ul>
-  <li><strong>Pure Native Rust Frontend:</strong> Powered by the <a href="https://slint.dev" target="_blank" rel="noopener">Slint</a> GUI toolkit, rendering hardware-accelerated 60+ FPS graphics with direct GPU shaders.</li>
-  <li><strong>Sub-Millisecond Tab Switching:</strong> Zero DOM reflow lag or webview overhead.</li>
-  <li><strong>Ultra-Low Memory Footprint:</strong> Uses only ~30 to 50 MB of RAM while running.</li>
-  <li><strong>Clean Teardown:</strong> When Minecraft launches, the launcher can automatically minimize, hide to the system tray, or close completely to save 100% of your system resources for the game.</li>
-</ul>
+            <p>Choose Performance under Settings → Appearance and restart Ny-Luna. This preset releases unused images sooner and disables animations by default. Quality keeps more images ready for smoother navigation.</p>
+            <p>See the <a href="index.html#benchmarks">launcher benchmarks</a> for measurements of both presets.</p>
           </div>
         </details>
 
@@ -651,7 +645,7 @@
 <p>Visit <a href="https://github.com/Amne-Dev/NLC/issues" target="_blank" rel="noopener">GitHub Issues</a> and click <strong>New Issue</strong>. Please include:</p>
 <ul>
   <li>Your operating system (Windows 10/11, Ubuntu, Arch, etc.).</li>
-  <li>Ny-Luna version (e.g. v4.1.0).</li>
+  <li>Ny-Luna version (e.g. v4.2.0).</li>
   <li>The Minecraft version and mod loader you were running.</li>
   <li>Relevant crash log excerpts (make sure to redact personal sensitive tokens).</li>
 </ul>

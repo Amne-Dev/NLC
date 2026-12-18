@@ -12,7 +12,7 @@ from nlc.storage.paths import get_launcher_data_dir
 logger = logging.getLogger(__name__)
 
 # Cache for file hash lookups: (resolved_path_str, mtime, size) -> hash_hex
-_SKIN_HASH_CACHE: Dict[Tuple[str, float, int], str] = {}
+_SKIN_HASH_CACHE: Dict[Tuple[str, int, int, bool], str] = {}
 
 
 def is_subpath(child: Union[str, Path], parent: Union[str, Path]) -> bool:
@@ -31,9 +31,10 @@ def compute_skin_hash(image_path: Union[str, Path], use_pixel_data: bool = True)
 
     try:
         st = p.stat()
-        cache_key = (str(p), st.st_mtime, st.st_size)
-        if cache_key in _SKIN_HASH_CACHE:
-            return _SKIN_HASH_CACHE[cache_key]
+        cache_key = (str(p), st.st_mtime_ns, st.st_size, use_pixel_data)
+        cached = _SKIN_HASH_CACHE.get(cache_key)
+        if cached:
+            return cached
     except Exception:
         cache_key = None
 
@@ -63,6 +64,8 @@ def compute_skin_hash(image_path: Union[str, Path], use_pixel_data: bool = True)
             return ""
 
     if cache_key and digest:
+        if len(_SKIN_HASH_CACHE) >= 512:
+            _SKIN_HASH_CACHE.clear()
         _SKIN_HASH_CACHE[cache_key] = digest
 
     return digest

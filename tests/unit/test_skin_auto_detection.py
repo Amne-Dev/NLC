@@ -15,13 +15,13 @@ def test_detect_skin_model_steve():
 
 
 def test_detect_skin_model_alex():
-    p = Path("skins/ev_s.png")
+    p = Path(__file__).resolve().parents[1] / "fixtures/skins/ev_s.png"
     assert p.exists()
     assert detect_skin_model(p) == "slim"
 
 
 def test_detect_skin_model_rilox():
-    p = Path("skins/rilox11.png")
+    p = Path(__file__).resolve().parents[1] / "fixtures/skins/rilox11.png"
     assert p.exists()
     assert detect_skin_model(p) == "classic"
 
@@ -34,7 +34,7 @@ def test_detect_skin_model_legacy_64x32(tmp_path):
 
 
 def test_handle_skin_set_custom_auto_detect(tmp_path):
-    p = Path("skins/ev_s.png")
+    p = Path(__file__).resolve().parents[1] / "fixtures/skins/ev_s.png"
     res = handle_skin_set_custom({"skin_path": str(p), "model": "auto"})
     assert res.get("status") == "success"
     assert res.get("model") == "slim"

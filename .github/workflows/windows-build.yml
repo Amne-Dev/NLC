@@ -5,18 +5,21 @@ on:
   push:
     branches:
       - main
-    tags:
-      - "v*"
+  workflow_call:
+    secrets:
+      NLC_UPDATE_SIGNING_PRIVATE_KEY_B64:
+        required: true
+      NLC_UPDATE_PUBLIC_KEY_B64:
+        required: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-windows:
     runs-on: windows-latest
     env:
       PYTHONUTF8: "1"
-      NLC_UPDATE_SIGNING_PRIVATE_KEY_B64: ${{ secrets.NLC_UPDATE_SIGNING_PRIVATE_KEY_B64 }}
       NLC_UPDATE_PUBLIC_KEY_B64: ${{ secrets.NLC_UPDATE_PUBLIC_KEY_B64 }}
 
     steps:
@@ -75,101 +78,39 @@ jobs:
       - name: Prepare Artifact Bundle
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path installer | Out-Null
-          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
-          Copy-Item -Force dist\installers\NLCSetup.exe installer\NLCSetup.exe
-          Copy-Item -Force dist\agent.exe release-assets\agent.exe
-          Copy-Item -Force dist\NLCUpdater.exe release-assets\NLCUpdater.exe
-          Copy-Item -Force dist\NyLuna.exe release-assets\NyLuna.exe
-          Copy-Item -Force dist\installers\NLCSetup.exe release-assets\NLCSetup.exe
-          Copy-Item -Force dist\installers\NLCSetup-Offline.exe release-assets\NLCSetup-Offline.exe
-          if (Test-Path dist\libunwind.dll) {
-            Copy-Item -Force dist\libunwind.dll release-assets\libunwind.dll
-          } elseif (Test-Path packaging\windows\libunwind.dll) {
-            Copy-Item -Force packaging\windows\libunwind.dll release-assets\libunwind.dll
-          }
-          if (Test-Path dist\release_manifest.json) {
-            Copy-Item -Force dist\release_manifest.json release-assets\release_manifest.json
-          }
-          if (Test-Path dist\assets.zip) {
-            Copy-Item -Force dist\assets.zip release-assets\assets.zip
-          }
-          if (Test-Path dist\*.cdc.json) {
-            Copy-Item -Force dist\*.cdc.json release-assets\
-          }
-          Copy-Item -Force logo.ico release-assets\logo.ico
-          Copy-Item -Force logo.png release-assets\logo.png
-
-      - name: Generate Checksums
-        shell: pwsh
-        run: |
-          $files = @(
-            "release-assets\agent.exe",
-            "release-assets\NLCUpdater.exe",
-            "release-assets\NyLuna.exe",
-            "release-assets\NLCSetup.exe",
-            "release-assets\NLCSetup-Offline.exe"
-          )
-          if (Test-Path release-assets\libunwind.dll) {
-            $files += "release-assets\libunwind.dll"
-          }
-          if (Test-Path release-assets\assets.zip) {
-            $files += "release-assets\assets.zip"
-          }
-          $lines = foreach ($file in $files) {
-            $hash = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
-            "$hash  $([System.IO.Path]::GetFileName($file))"
-          }
-          $lines | Set-Content -Path release-assets\SHA256SUMS.txt
+          New-Item -ItemType Directory -Path release-assets | Out-Null
+          Copy-Item dist\installers\NLCSetup.exe,dist\installers\NLCSetup-Offline.exe,dist\agent.exe,dist\NLCUpdater.exe,dist\NyLuna.exe,logo.ico,logo.png -Destination release-assets
+          Copy-Item -Recurse dist\_nlc_runtime -Destination release-assets
+          $dll = if (Test-Path dist\libunwind.dll) { "dist\libunwind.dll" } else { "packaging\windows\libunwind.dll" }
+          Copy-Item -LiteralPath $dll -Destination release-assets
 
       - name: Build Incremental Patch
+        env:
+          NLC_UPDATE_SIGNING_PRIVATE_KEY_B64: ${{ secrets.NLC_UPDATE_SIGNING_PRIVATE_KEY_B64 }}
         shell: pwsh
         run: |
           python -c @'
-          import base64, hashlib, json, os, subprocess, zipfile
+          import base64, hashlib, json, os, re, subprocess, zipfile
           from pathlib import Path
           from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
           root = Path("release-assets")
           version = os.environ["APP_VERSION"]
-          current_tag = "v" + version
           tags = subprocess.check_output(
-              ["git", "tag", "--sort=-version:refname"], text=True
+              ["git", "tag", "--merged", "HEAD"], text=True
           ).splitlines()
-          previous_tag = next((tag for tag in tags if tag != current_tag), "")
-          if not previous_tag:
-              raise SystemExit("A previous version tag is required to build a differential patch.")
-          previous_version = previous_tag.removeprefix("v")
-          target_ref = current_tag if current_tag in tags else "HEAD"
-          changed = set()
-          if previous_tag:
-              changed = set(subprocess.check_output(
-                  ["git", "diff", "--name-only", previous_tag, target_ref],
-                  text=True,
-              ).splitlines())
-
-          launcher_changed = any(
-              path.startswith("src/")
-              or path.startswith("nlc/")
-              or path in {"alt.py", "main.py", "config.py", "requirements.txt"}
-              for path in changed
+          current = tuple(map(int, version.split(".")))
+          previous = max(
+              (v for tag in tags if re.fullmatch(r"v\d+\.\d+\.\d+", tag)
+               if (v := tuple(map(int, tag[1:].split(".")))) < current),
+              default=None,
           )
-          agent_changed = any(
-              path == "agent.py" or path.startswith("src/backend/")
-              for path in changed
-          )
-          assets_changed = any(path in {"logo.ico", "logo.png"} for path in changed)
-          names = ["NLCUpdater.exe"]
-          if launcher_changed:
-              names.append("NyLuna.exe")
-          if agent_changed:
-              names.append("agent.exe")
-          if (root / "libunwind.dll").exists():
-              names.append("libunwind.dll")
-          for name in ("logo.ico", "logo.png"):
-              if (root / name).exists() and assets_changed:
-                  names.append(name)
-
+          if not previous:
+              raise SystemExit("No earlier release tag found")
+          previous_version = ".".join(map(str, previous))
+          names = ["NLCUpdater.exe", "NyLuna.exe", "agent.exe", "libunwind.dll", "logo.ico", "logo.png"]
+          names.extend(p.relative_to(root).as_posix() for p in sorted(
+              (root / "_nlc_runtime").rglob("*")) if p.is_file())
           runner_data = (root / "NLCUpdater.exe").read_bytes()
           manifest = {
               "formatVersion": 1,
@@ -209,9 +150,27 @@ jobs:
           '@
 
       - name: Build CDC Index & Release Manifest
+        env:
+          NLC_UPDATE_SIGNING_PRIVATE_KEY_B64: ${{ secrets.NLC_UPDATE_SIGNING_PRIVATE_KEY_B64 }}
         shell: pwsh
         run: |
           python scripts/generate_release_cdc.py --dir release-assets --version $env:APP_VERSION
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/generate_update.py --dir release-assets --platform windows
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # The signed assets archive already includes the staged runtime.
+          Move-Item -LiteralPath release-assets\_nlc_runtime -Destination dist\staged-release-runtime
+
+      - name: Generate Checksums
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -LiteralPath release-assets -File | Sort-Object Name
+          $lines = foreach ($file in $files) {
+            if (!$file.Length) { throw "Empty release file $file" }
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash.ToLower()
+            "$hash  $($file.Name)"
+          }
+          $lines | Set-Content -Path release-assets\SHA256SUMS.txt
 
       - name: Generate WinGet Manifest Candidate
         shell: pwsh
@@ -269,26 +228,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-build-v${{ env.APP_VERSION }}
-          path: release-assets/*
+          path: release-assets/
           if-no-files-found: error
-
-      - name: Attach Assets To Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          token: ${{ secrets.GITHUB_TOKEN }}
-          prerelease: true
-          fail_on_unmatched_files: false
-          files: |
-            release-assets/NLCSetup.exe
-            release-assets/NLCSetup-Offline.exe
-            release-assets/NyLuna.exe
-            release-assets/agent.exe
-            release-assets/libunwind.dll
-            release-assets/NLCUpdater.exe
-            release-assets/release_manifest.json
-            release-assets/assets.zip
-            release-assets/*.cdc.json
-            release-assets/NLCUpdate-*.zip
-            release-assets/SHA256SUMS.txt

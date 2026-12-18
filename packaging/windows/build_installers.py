@@ -253,7 +253,18 @@ def build_python_agent() -> Path:
     pyinstaller_cmd = ["pyinstaller", "--clean", "-y", spec_path]
     run_cmd(pyinstaller_cmd, REPO_ROOT, "Packaging Python Agent Daemon via PyInstaller")
     
+    stage = REPO_ROOT / "dist" / "nlc-agent"
     agent_exe = REPO_ROOT / "dist" / "agent.exe"
+    shutil.copy2(stage / "agent.exe", agent_exe)
+    runtime = stage / "_nlc_runtime"
+    if not runtime.is_dir():
+        raise FileNotFoundError("Missing PyInstaller runtime")
+    target = agent_exe.parent / "_nlc_runtime"
+    if target.exists():
+        if target.is_symlink() or target.resolve().parent != agent_exe.parent.resolve():
+            raise ValueError("Invalid runtime staging directory")
+        shutil.rmtree(target)
+    shutil.copytree(runtime, target)
     if not agent_exe.is_file():
         raise FileNotFoundError(f"Expected agent binary not found at {agent_exe}")
     return agent_exe

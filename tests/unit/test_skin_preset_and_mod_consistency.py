@@ -29,7 +29,7 @@ def temp_environment(tmp_path, monkeypatch):
     monkeypatch.setattr("agent.get_launcher_data_dir", lambda: str(data_dir))
     monkeypatch.setattr("nlc.storage.paths.get_launcher_data_dir", lambda: str(data_dir))
 
-    # Initialize basic config.json
+    # Seed the player whose skin presets these tests manage.
     cfg = {
         "profiles": [
             {
@@ -46,7 +46,7 @@ def temp_environment(tmp_path, monkeypatch):
         "installations": [],
         "skin_arm_models": {},
     }
-    cfg_file = data_dir / "config.json"
+    cfg_file = data_dir / "launcher_config.json"
     with open(cfg_file, "w", encoding="utf-8") as f:
         json.dump(cfg, f)
 

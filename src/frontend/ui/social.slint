@@ -1,0 +1,550 @@
+import { Skeleton } from "skeleton.slint";
+import { Theme } from "theme.slint";
+import { PixelButton } from "components.slint";
+import { Label } from "screens/server_state.slint";
+
+export struct SocialContact { id:string, tag:string, detail:string, head:image, unread:int, online:bool, join:bool }
+export struct SocialMessage {
+    id:string, mine:bool, grouped:bool, time:string, date:string, body:string, quote:string,
+    kind:string, status:string, edited:bool, reactions:string, thumb:image, detail:string, description:string, project-icon:image,
+    url:string, changeable:bool, unread:bool,
+}
+export struct SocialChoice { id:string, name:string, enabled:bool }
+export struct SocialProject { title:string, description:string, versions:string, icon:image, url:string }
+export global Social {
+    in-out property <[SocialProject]> projects;
+    in-out property <string> project-query;
+    in-out property <string> project-kind:"mod";
+    in-out property <int> project-request;
+    in-out property <bool> project-loading;
+    in-out property <bool> project-more;
+    callback search-projects(string,string,bool);
+    in-out property <image> empty-image;
+    in-out property <bool> accepted;
+    in-out property <bool> chooser;
+    in-out property <string> provider;
+    in-out property <string> profile;
+    in-out property <string> confirm;
+    in-out property <string> target;
+    in-out property <[SocialChoice]> choices;
+    in-out property <[SocialChoice]> permissions;
+    in-out property <[SocialChoice]> personal;
+    in-out property <[SocialChoice]> installs;
+    in-out property <[SocialContact]> contacts;
+    in-out property <[SocialMessage]> messages;
+    in-out property <int> unread;
+    in-out property <bool> active;
+    in-out property <bool> drawer;
+    in-out property <bool> roster-loading;
+    in-out property <bool> history-loading;
+    in-out property <bool> connected;
+    in-out property <bool> more;
+    in-out property <bool> streamer;
+    in-out property <string> self-tag;
+    in-out property <image> self-head;
+    in-out property <string> peer;
+    in-out property <string> tag;
+    in-out property <image> head;
+    in-out property <bool> joinable;
+    in-out property <string> panel;
+    in-out property <string> safety;
+    in-out property <string> usage;
+    in-out property <string> upload-info;
+    in-out property <string> evidence;
+    in-out property <string> selection;
+    in-out property <string> text;
+    in-out property <string> reply;
+    in-out property <string> edit;
+    in-out property <string> context;
+    in-out property <string> transfer;
+    in-out property <string> transfer-kind;
+    in-out property <int> progress:-1;
+    in-out property <image> preview;
+    in-out property <image> photo;
+    in-out property <string> report;
+    in-out property <string> verified;
+    in-out property <string> destination;
+    in-out property <int> typing;
+    in-out property <string> error;
+    callback feedback(string);
+    changed error=>{if self.error!="" {self.feedback(self.error);self.error="";}}
+    callback action(string,string,string,string,bool,string);
+    pure callback selected(string,string) -> bool;
+    callback route(string,string);
+    public function run(op:string,value:string,ref:string){
+        self.action("chat_"+op,self.peer,value,ref,false,"");
+    }
+    private property <string> minimized-peer;
+    private property <string> minimized-text;
+    public function minimize(){
+        let old-peer = self.peer;
+        let draft = self.edit=="" ? self.text : "";
+        self.close();
+        self.minimized-peer=old-peer;
+        self.minimized-text=draft;
+    }
+    public function restore(){
+        let draft = self.minimized-text;
+        if self.minimized-peer!="" { self.open(self.minimized-peer); self.text=draft; }
+        self.drawer=true;
+    }
+    public function reset(){
+        self.minimized-peer="";self.minimized-text="";
+        self.peer=""; self.panel=""; self.error=""; self.text="";self.messages=[];
+        self.edit="";self.reply="";self.context="";self.evidence="";self.selection="";
+        self.preview=Social.empty-image;self.photo=Social.empty-image;self.report="";self.safety="";self.typing=0;
+    }
+    public function open(id:string){
+        self.reset(); self.peer=id;
+        self.history-loading=true;self.run("open","","");
+        if id!="" && self.transfer!="" {
+            if self.transfer-kind=="card" {self.text=self.transfer;}
+            else { self.run("preview",self.transfer,""); }
+            self.transfer="";
+        }
+    }
+    public function close(){
+        self.projects=[];
+        self.project-request+=1;
+        self.open(""); self.active=false; self.drawer=false;self.transfer="";
+    }
+    public function share(kind:string,value:string){
+        self.open("");self.transfer-kind=kind;self.transfer=value;self.drawer=true;
+    }
+    public function send(){
+        if self.text!="" && self.connected {
+            self.run(self.edit!=""?"edit":"text",self.text,self.edit!=""?self.edit:self.reply);
+            self.text="";self.edit="";self.reply="";self.context="";
+        }
+    }
+}
+
+component Btn inherits PixelButton {
+    custom-height:26px;custom-font-size:10px;
+}
+component Note inherits Label { color:Theme.text-secondary; font-size:11px; height:20px; }
+component Title inherits Label { font-weight:700; font-size:15px; height:26px; }
+component Head inherits Image {
+    in property <image> pic;
+    source:pic.width>0?pic:@image-url("../../../icons/icon_offline_monochrome.png");
+    height:32px;width:32px;image-rendering:pixelated;image-fit:contain;
+}
+component Field inherits Rectangle {
+    in-out property <string> value;
+    in property <string> hint;
+    callback edit(string);
+    background:Theme.input-bg; height:32px; border-width:1px;border-color:input.has-focus?Theme.accent:Theme.border;
+    if root.value=="": Note { x:9px;width:parent.width - 18px; text:root.hint; }
+    input:=TextInput {
+        x:9px;width:parent.width - 18px;height:parent.height;
+        text <=> root.value; font-family:Theme.font-family;font-size:12px;single-line:true;
+        color:Theme.text-primary;vertical-alignment:center;edited=>{root.edit(self.text);}
+    }
+}
+export component SocialGate inherits VerticalLayout {
+    property <bool> age;
+    property <bool> terms;
+    spacing:12px;alignment:center;
+    Title {text:"Before you connect";}
+    Label {text:"Friends and chat are optional. Your identity, friendships and delivery data use NLC’s service. Chat history stays encrypted on this device.";wrap:word-wrap;height:66px;color:Theme.text-secondary;}
+    HorizontalLayout {spacing:8px;alignment:start;
+        Btn { text:"Social terms";clicked=>{Social.route("url","https://nlc-friends.aboumazoued.workers.dev/terms.html");} }
+        Btn { text:"Privacy policy";clicked=>{Social.route("url","https://nlc-friends.aboumazoued.workers.dev/privacy.html");} }
+    }
+    Btn {text:(root.age?"[x] ":"[ ] ")+"I am at least 16 years old";primary:root.age;clicked=>{root.age=!root.age;}}
+    Btn {text:(root.terms?"[x] ":"[ ] ")+"I accept the terms and acknowledge the privacy policy";primary:root.terms;clicked=>{root.terms=!root.terms;}}
+    HorizontalLayout {spacing:8px;alignment:end;
+        Btn {text:"Not now";clicked=>{Social.route("play","");}}
+        Btn {text:"Enable social";primary:true;enabled:root.age && root.terms;clicked=>{Social.action("consent","","social-2","",true,"");}}
+    }
+}
+export component IdentityPicker inherits Rectangle {
+    background:#00000099;
+    TouchArea {}
+    box:=Rectangle {
+        width:min(460px,parent.width - 32px);height:min(Social.confirm!=""?246px:390px,parent.height - 36px);
+        background:Theme.card-bg;border-color:Theme.border-hover;border-width:1px;
+        VerticalLayout {
+            padding:18px;spacing:8px;
+            Title {text:Social.confirm!=""?"Confirm Friends ID":"Choose a Friends ID";}
+            Note {text:"Minecraft   /   "+Social.profile;}
+            Label {text:"One ID per Minecraft profile. After your first change, you can change again every seven days. Chats stay separate.";wrap:word-wrap;height:46px;color:Theme.text-secondary;}
+            if Social.confirm!="": Btn {text:"Use "+Social.confirm;primary:true;
+                clicked=>{Social.action("choose",Social.target,"restore","",true,"");}}
+            if Social.confirm=="" && Social.provider!="" && Social.self-tag=="": Btn {text:"Check linked "+Social.provider+" account";primary:true;
+                clicked=>{Social.action("login","",Social.provider,"",false,"");}}
+            roster:=Flickable { vertical-stretch:1;content-width:self.width;content-height:Social.choices.length*34px;
+                for choice[i] in Social.choices: Btn {
+                    visible:Social.confirm=="";width:roster.width;y:i*34px;text:choice.name;
+                    clicked=>{Social.action("choose",choice.id,"","",true,"");}
+                }
+            }
+            HorizontalLayout {spacing:8px; alignment:end;
+                Btn {text:"Not now";clicked=>{Social.chooser=false;Social.confirm="";Social.target="";}}
+                if Social.confirm=="" && Social.self-tag=="": Btn {text:"Create or restore";clicked=>{Social.action("choose","","","",false,"");Social.route("friends","");}}
+            }
+        }
+    }
+}
+export component SocialSettings inherits VerticalLayout {
+    in property <bool> personal;
+    property <bool> clearing;
+    spacing:6px;
+    Title {text:root.personal?"Conversation permissions":"Chat & storage";}
+    for item in root.personal ? Social.personal : Social.permissions: HorizontalLayout {
+        Label {text:item.name;horizontal-stretch:1;}
+        Btn {text:item.enabled?"On":"Off";primary:item.enabled;
+            clicked=>{Social.action("prefs",root.personal?"contact":item.id,item.enabled?"false":"true",Social.peer,false,item.id);}}
+    }
+    if !root.personal: Note {text:Social.usage;}
+    if root.personal: Label {text:Social.safety==""?"Compare your safety code with this friend.":Social.safety;wrap:word-wrap;height:40px;color:Theme.text-secondary;}
+    if root.personal: Btn {text:"Show safety code";clicked=>{Social.run("safety","","");}}
+    HorizontalLayout {spacing:5px;alignment:start;
+        if !root.personal: Btn {text:"Thumbnails";clicked=>{Social.panel="clear-thumbs";}}
+        if !root.personal: Btn {text:"Images";clicked=>{Social.panel="clear-images";}}
+        Btn {text:root.personal?"Clear chat":"Clear history";danger:true;clicked=>{Social.panel=root.personal?"clear-chat":"clear-all";}}
+    }
+    if root.personal: Btn {text:"Report account";clicked=>{Social.panel="report";}}
+    if Social.panel=="clear-all" || Social.panel=="clear-images" || Social.panel=="clear-thumbs" || Social.panel=="clear-chat": VerticalLayout {
+        spacing:5px;
+        Label {text:Social.panel=="clear-all"?"Delete all local chats and screenshots?":Social.panel=="clear-chat"?"Clear this conversation on this device?":Social.panel=="clear-images"?"Delete locally stored screenshots?":"Remove cached thumbnails?";height:38px;wrap:word-wrap;}
+        HorizontalLayout {alignment:end;spacing:5px;
+            Btn {text:"Cancel";clicked=>{Social.panel=root.personal?"permissions":"";}}
+            Btn {text:"Delete";danger:true;clicked=>{Social.action("chat_clear",Social.peer,Social.panel=="clear-all"?"all":Social.panel=="clear-images"?"images":Social.panel=="clear-thumbs"?"thumbs":"chat","",true,"");Social.panel="";}}
+        }
+    }
+}
+component People inherits Rectangle {
+    background:Theme.input-bg;
+    VerticalLayout {
+        padding:10px;spacing:8px;
+        Note {text:Social.transfer==""?"CONVERSATIONS":"SHARE WITH";color:Theme.accent;}
+        if Social.roster-loading && Social.contacts.length==0: Skeleton {height:168px;tile-height:56px;}
+        if !Social.roster-loading && Social.contacts.length==0: Label {text:"Add a friend to start a conversation.";wrap:word-wrap;color:Theme.text-secondary;height:55px;}
+        list:=Flickable {
+            vertical-stretch:1;content-width:self.width;content-height:Social.contacts.length*56px;
+            for person[i] in Social.contacts: Rectangle {
+                y:i*56px;width:list.width;height:52px;
+                if self.y+list.content-y > -112px && self.y+list.content-y < list.height+56px: Rectangle {
+                    background:person.id==Social.peer?Theme.accent-subtle:touch.has-hover?Theme.card-hover:transparent;
+                    HorizontalLayout {
+                        padding:7px;spacing:8px;
+                        VerticalLayout {alignment:center;Head {pic:person.head;}}
+                        VerticalLayout {horizontal-stretch:1;
+                            Label {text:person.tag;font-size:11px;}
+                            Note {text:person.detail;font-size:9px;color:person.online?Theme.success:Theme.text-muted;}
+                        }
+                        if person.unread>0: Label {text:person.unread+"";color:Theme.accent;}
+                    }
+                    touch:=TouchArea {mouse-cursor:pointer;clicked=>{Social.open(person.id);}}
+                }
+            }
+        }
+    }
+}
+component Message inherits Rectangle {
+    in property <SocialMessage> entry;
+    property <bool> menu;
+    property <bool> react;
+    property <bool> remove;
+    changed entry => {menu=false;react=false;remove=false;}
+    height:contents.preferred-height+10px;
+    background:area.has-hover?Theme.card-hover:transparent;
+    area:=TouchArea {clicked=>{root.menu=!root.menu;}}
+    contents:=VerticalLayout {
+        x:8px;width:parent.width - 16px;y:5px;height:self.preferred-height;spacing:3px;
+        if entry.date!="": Note {text:entry.date;horizontal-alignment:center;}
+        if entry.unread: Note {text:"────   New messages   ────";color:Theme.accent;horizontal-alignment:center;}
+        HorizontalLayout {
+            spacing:10px;
+            VerticalLayout {
+                width:32px;alignment:start;
+                if !entry.grouped: Head {pic:entry.mine?Social.self-head:Social.head;}
+            }
+            VerticalLayout { horizontal-stretch:1;spacing:4px;
+                HorizontalLayout {height:18px;spacing:7px;
+                    if !entry.grouped: Label {text:entry.mine?Social.self-tag:Social.tag;color:entry.mine?Theme.accent:Theme.text-primary;font-weight:700;horizontal-stretch:1;}
+                    Note {text:entry.time+(entry.edited?"  edited":"")+(entry.mine?"  "+entry.status:"");font-size:9px;}
+                    Rectangle {width:25px;
+                        Label { text:"•••";horizontal-alignment:center;color:options.has-hover?Theme.accent:Theme.text-secondary; }
+                        options:=TouchArea {mouse-cursor:pointer;clicked=>{root.menu=!root.menu;}}
+                    }
+                }
+                if entry.quote!="": Note {text:"↳ "+entry.quote;}
+                if entry.kind=="unavailable": Text {text:entry.body;wrap:word-wrap;font-italic:true;color:Theme.text-muted;font-size:12px;}
+                if entry.kind!="card" && entry.kind!="unavailable": Label {text:entry.body;wrap:word-wrap;font-size:12px;color:entry.kind=="deleted"?Theme.text-muted:Theme.text-primary;}
+                if entry.kind=="card": Rectangle {
+                    height:entry.description==""?105px:140px;background:Theme.input-bg;
+                    Rectangle {x:0px;width:3px;background:Theme.success;}
+                    VerticalLayout {padding:9px;spacing:5px;
+                        HorizontalLayout {spacing:7px;
+                            if entry.project-icon.width>0: Image {
+                                source:entry.project-icon;width:27px;height:27px;image-fit:contain;
+                            }
+                            Label {text:entry.body;font-weight:700;horizontal-stretch:1;}
+                        }
+                        if entry.description!="": Label {text:entry.description;wrap:word-wrap;overflow:elide;height:32px;}
+                        Note {text:"Modrinth   /   "+entry.detail;}
+                        HorizontalLayout {spacing:6px;alignment:start;
+                            Btn {text:"View";enabled:entry.url!="";clicked=>{Social.route("url",entry.url);}}
+                            Btn {text:"Download";enabled:entry.url!="";clicked=>{Social.run("file_link","",entry.id);}}
+                            Btn {text:"Install…";enabled:entry.url!="";primary:true;clicked=>{Social.run("verify","",entry.id);}}
+                        }
+                    }
+                }
+                if entry.kind=="image" && entry.thumb.width>0: Rectangle {
+                    min-width:0px; horizontal-stretch:1;
+                    property <float> ratio: entry.thumb.width / max(1, entry.thumb.height);
+                    height:min(min(220px,entry.thumb.height * 1px),self.width / self.ratio);
+                    Rectangle {
+                        x:0px;width:parent.height * parent.ratio;
+                        Image {source:entry.thumb;image-fit:contain;}
+                        TouchArea {mouse-cursor:pointer;clicked=>{Social.run("photo","",entry.id);}}
+                    }
+                }
+                if entry.kind=="image" && !entry.mine && entry.thumb.width==0: Btn {text:"Download screenshot";clicked=>{Social.run("download","",entry.id);}}
+                if entry.reactions!="": Note {text:entry.reactions;}
+                if entry.status=="failed": Btn {text:"Retry delivery";clicked=>{Social.run("retry","",entry.id);}}
+                if root.menu && entry.kind!="deleted" && entry.kind!="unavailable": HorizontalLayout {spacing:4px;alignment:start;
+                    Btn {text:"Reply";clicked=>{Social.reply=entry.id;Social.edit="";Social.context=entry.body;root.menu=false;}}
+                    Btn {text:"React";clicked=>{root.react=!root.react;}}
+                    if entry.mine && entry.changeable && entry.kind=="text": Btn {text:"Edit";clicked=>{Social.edit=entry.id;Social.reply="";Social.text=entry.body;Social.context="Editing message";root.menu=false;}}
+                    Btn {text:"Delete";clicked=>{root.remove=!root.remove;}}
+                    if !entry.mine: Btn {text:"Report";clicked=>{Social.selection=entry.id;Social.panel="report";}}
+                }
+                if root.menu && root.react: HorizontalLayout {spacing:3px;alignment:start;
+                    for emoji in ["👍","❤️","😂","🔥","👀","🎉"]: Btn {text:emoji;width:36px;clicked=>{Social.run("reaction",emoji,entry.id);root.menu=false;}}
+                }
+                if root.menu && root.remove: HorizontalLayout {spacing:4px;alignment:start;
+                    Btn {text:"On this device";clicked=>{Social.action("chat_clear",Social.peer,"local",entry.id,true,"");root.menu=false;}}
+                    if entry.mine && entry.changeable: Btn {text:"For everyone";danger:true;clicked=>{Social.run("delete","",entry.id);root.menu=false;}}
+                }
+            }
+        }
+    }
+}
+component Conversation inherits Rectangle {
+    in property <bool> compact;
+    property <bool> search;
+    property <bool> attach;
+
+    Timer {running:Social.typing>0; interval:4000ms; triggered=>{Social.typing=0;}}
+    VerticalLayout {
+        spacing:6px; padding:10px;
+        HorizontalLayout {height:36px;spacing:6px;
+            if root.compact: Btn {text:"‹";clicked=>{Social.open("");}}
+            Head {pic:Social.head;}
+            Label {text:Social.tag;horizontal-stretch:1;font-weight:700;}
+            if Social.joinable: Btn {text:"Join";primary:true;clicked=>{Social.route("join",Social.peer);}}
+            Btn {text:"Find";clicked=>{root.search=!root.search;if !root.search {Social.run("search","","");}}}
+            Btn {text:Social.panel==""?"•••":"Back";clicked=>{Social.panel=Social.panel==""?"permissions":"";Social.evidence="";}}
+        }
+        Rectangle {height:1px;background:Theme.border;}
+        if Social.panel=="permissions" || Social.panel=="clear-chat": Flickable {
+            vertical-stretch:1;content-width:self.width;content-height:perm.preferred-height;
+            perm:= SocialSettings {personal:true;width:parent.width;height:self.preferred-height;y:0px;}
+        }
+        if Social.panel=="install": VerticalLayout {
+            spacing:8px;
+            Title {text:Social.verified;}
+            Label {text:"Select a compatible installation. Mods can execute third-party code. Only install content you trust.";wrap:word-wrap;height:58px;}
+            targets:=Flickable {vertical-stretch:1;content-width:self.width;content-height:Social.installs.length*34px;
+                for option[i] in Social.installs: Btn {text:option.name;width:targets.width;y:i*34px;enabled:option.enabled;primary:option.id==Social.destination;clicked=>{Social.destination=option.id;}}
+            }
+            Btn {text:"Confirm installation";enabled:Social.destination!="";primary:true;clicked=>{Social.route("install",Social.destination);Social.panel="";}}
+        }
+        if Social.panel=="report": VerticalLayout {
+            spacing:8px;
+            Title {text:"Private abuse report";}
+            Label {text:"Save a plaintext email draft with selected messages and screenshot previews. Send it yourself to amdev+report@email.com.";wrap:word-wrap;height:62px;}
+            if Social.evidence=="": Field {hint:"Reason for reporting"; value <=> Social.report;}
+            if Social.evidence=="": Flickable {
+                vertical-stretch:1;content-width:self.width;content-height:Social.messages.length*32px;
+                for item[i] in Social.messages: Btn {
+                    width:parent.width;y:i*32px;text:item.time+"  "+item.body;primary:Social.selected(Social.selection,item.id);
+                    clicked=>{if self.primary {Social.selection="";}else{Social.selection=Social.selection==""?item.id:Social.selection+","+item.id;}}
+                }
+            }
+            if Social.evidence!="": Flickable {vertical-stretch:1;content-width:self.width;content-height:proof.preferred-height;
+                proof:=Label {width:parent.width; y:0px;text:Social.evidence;wrap:word-wrap;}
+            }
+            Btn {text:Social.evidence==""?"Preview report":"Save email draft";danger:true;clicked=>{if Social.evidence=="" {Social.run("report",Social.report,Social.selection);}else{Social.route("draft","");}}}
+        }
+        if Social.panel=="modrinth": VerticalLayout {
+            height:root.height - 69px; spacing:6px;
+            Label {text:"Share from Modrinth";height:22px;}
+            HorizontalLayout {spacing:4px;
+                for category[index] in ["mod","modpack","resourcepack"]: Btn {
+                    text:index==0?"Mods":index==1?"Modpacks":"Packs";
+                    primary:Social.project-kind==category;
+                    clicked=>{Social.project-kind=category;Social.search-projects(Social.project-query,category,false);}
+                }
+            }
+            HorizontalLayout {spacing:5px;
+                Field {hint:"Search Modrinth";horizontal-stretch:1;edit(q)=>{Social.project-query=q;}}
+                Btn {text:"Search";clicked=>{Social.search-projects(Social.project-query,Social.project-kind,false);}}
+            }
+            project-feed:=Flickable {
+                vertical-stretch:1; content-width:self.width;content-height:max(self.height,results.preferred-height);
+                results:=VerticalLayout {width:project-feed.width;height:self.preferred-height;spacing:6px;
+                    if Social.project-loading && Social.projects.length==0: Skeleton {height:180px;tile-height:60px;}
+                    if !Social.project-loading && Social.projects.length==0: Note {text:Social.project-loading?"Searching…":"No projects found";}
+                    for project in Social.projects: Rectangle {
+                        background:Theme.input-bg;height:100px;
+                        HorizontalLayout {padding:8px;spacing:7px;
+                            if project.icon.width>0: Image {width:32px;height:32px;source:project.icon;image-fit:contain;}
+                            VerticalLayout {horizontal-stretch:1;min-width:0px;spacing:3px;
+                                Label {text:project.title;overflow:elide;font-weight:700;}
+                                Label {text:project.description;height:38px;wrap:word-wrap;overflow:elide;}
+                                Note {text:project.versions;overflow:elide;}
+                            }
+                            Btn {text:"Send";primary:true;enabled:Social.connected;clicked=>{Social.run("card",project.url,"");Social.panel="";Social.projects=[];}}
+                        }
+                    }
+                    if Social.project-more: Btn {text:"More results";enabled:!Social.project-loading;clicked=>{Social.search-projects(Social.project-query,Social.project-kind,true);}}
+                }
+            }
+        }
+        if Social.panel=="": VerticalLayout {height:root.height - 69px;spacing:5px;
+            if root.search: Field {hint:"Search this conversation";edit(q)=>{Social.run("search",q,"");}}
+            feed:=Flickable {
+                height:max(36px,root.height - 120px - (root.search?37px:0px) - (Social.typing>0?24px:0px) - (Social.progress>=0?35px:0px) - (Social.context!=""?35px:0px) - (root.attach?35px:0px));
+                vertical-stretch:1;content-width:self.width;content-height:max(self.height,history.preferred-height);
+                changed content-height=>{if !root.search {self.content-y=min(0px,self.height - self.content-height);}}
+                history:=VerticalLayout {width:feed.width;y:0px;height:self.preferred-height;
+                    if Social.more: Btn {text:"Load earlier messages";clicked=>{Social.run("more","","");}}
+                    for msg in Social.messages: Message {entry:msg;}
+                }
+                if Social.error=="" && Social.history-loading && Social.messages.length==0: Skeleton {width:feed.width;height:feed.height;tile-height:60px;messages:true;}
+                if !Social.history-loading && Social.messages.length==0: Note {width:feed.width;horizontal-alignment:center;text:root.search?"No matches":"Encrypted • History stays on this device";}
+            }
+            if Social.typing>0: Note {text:Social.tag+" is typing…";color:Theme.accent;}
+            if Social.progress>=0: HorizontalLayout {
+                Note {text:"Transfer  "+Social.progress+"%";horizontal-stretch:1;}
+                Btn {text:"Cancel";clicked=>{Social.run("cancel","","");}}
+            }
+            if Social.context!="": HorizontalLayout {spacing:5px;
+                Note {text:Social.context;horizontal-stretch:1;}
+                Btn {text:"×";clicked=>{Social.context="";Social.reply="";Social.edit="";Social.text="";}}
+            }
+            if root.attach: HorizontalLayout {spacing:4px;alignment:start;
+                Btn {text:"Image";clicked=>{Social.route("pick","");root.attach=false;}}
+                Btn {text:"Modrinth";clicked=>{Social.route("mods","");}}
+                Btn {text:"Find file";clicked=>{Social.route("identify","");root.attach=false;}}
+            }
+            HorizontalLayout {height:46px;spacing:5px;
+                VerticalLayout {alignment:center;Btn {text:"+";clicked=>{root.attach=!root.attach;}}}
+                Rectangle {
+                    horizontal-stretch:1;min-width:0px;background:Theme.input-bg;clip:true;
+                    if Social.text=="": Note {x:9px;width:parent.width - 18px;text:"Message "+Social.tag;}
+                    composer:=TextInput {
+                        x:8px;width:parent.width - 16px;height:parent.height;
+                        text <=> Social.text;single-line:false;wrap:word-wrap;vertical-alignment:center;
+                        color:Theme.text-primary;font-size:12px;font-family:Theme.font-family;
+                        init=>{self.focus();}
+                        property <bool> pasted-text;
+                        edited=>{self.pasted-text=true;if Social.connected {Social.run("typing","","");}}
+                        key-pressed(event)=>{
+                            if event.modifiers.control && (event.text=="v" || event.text=="V") {
+                                self.pasted-text=false;
+                                self.paste();
+                                if !self.pasted-text && Social.photo.width==0 && Social.preview.width==0 {
+                                    Social.run("preview","clipboard","");
+                                    root.attach=false;
+                                }
+                                accept
+                            } else if event.text=="\n" && !event.modifiers.shift {Social.send();accept}
+                            else {reject}
+                        }
+                    }
+                }
+                VerticalLayout {alignment:center;Btn {text:"Send";primary:true;enabled:Social.connected && Social.text!="";clicked=>{Social.send();}}}
+            }
+        }
+    }
+    if Social.preview.width>0 || Social.photo.width>0: Rectangle {
+        background:Theme.main-bg;
+        TouchArea {}
+        VerticalLayout {padding:12px;spacing:10px;
+            if Social.preview.width>0: Label {text:Social.upload-info;wrap:word-wrap;height:38px;color:Theme.text-secondary;}
+            viewer:=Rectangle {
+                vertical-stretch:1;clip:true;min-height:0px;
+                property <float> zoom:1;
+                property <length> dx;
+                property <length> dy;
+                property <length> start-x;
+                property <length> start-y;
+                property <length> limit-x:(self.zoom - 1)*self.width/2;
+                property <length> limit-y:(self.zoom - 1)*self.height/2;
+                Image {
+                    source:Social.photo.width>0?Social.photo:Social.preview;
+                    width:parent.width*viewer.zoom;height:parent.height*viewer.zoom;
+                    x:(parent.width - self.width)/2 + clamp(viewer.dx,-viewer.limit-x,viewer.limit-x);
+                    y:(parent.height - self.height)/2 + clamp(viewer.dy,-viewer.limit-y,viewer.limit-y);
+                    image-fit:contain;
+                }
+                TouchArea {
+                    mouse-cursor:viewer.zoom>1?MouseCursor.grab:MouseCursor.default;
+                    scroll-event(e)=>{
+                        if e.modifiers.control && e.delta-y!=0px {
+                            let next=clamp(viewer.zoom * (e.delta-y>0px?1.2:1 / 1.2),1,8);
+                            let ratio=next / viewer.zoom;
+                            viewer.zoom=next;
+                            viewer.dx=clamp(viewer.dx*ratio+(self.mouse-x - self.width/2)*(1 - ratio),-viewer.limit-x,viewer.limit-x);
+                            viewer.dy=clamp(viewer.dy*ratio+(self.mouse-y - self.height/2)*(1 - ratio),-viewer.limit-y,viewer.limit-y);
+                        }
+                        return accept;
+                    }
+                    pointer-event(e)=>{if e.kind==PointerEventKind.down {viewer.start-x=viewer.dx;viewer.start-y=viewer.dy;}}
+                    moved=>{if self.pressed {
+                        viewer.dx=clamp(viewer.start-x+self.mouse-x - self.pressed-x,-viewer.limit-x,viewer.limit-x);
+                        viewer.dy=clamp(viewer.start-y+self.mouse-y - self.pressed-y,-viewer.limit-y,viewer.limit-y);
+                    }}
+                }
+            }
+            HorizontalLayout {alignment:end;spacing:8px;
+                if viewer.zoom>1: Btn {text:round(viewer.zoom*100)+"%";clicked=>{viewer.zoom=1;viewer.dx=0px;viewer.dy=0px;}}
+                Btn {text:"Close";clicked=>{Social.photo=Social.empty-image;Social.preview=Social.empty-image;}}
+                if Social.preview.width>0: Btn {text:"Send screenshot";primary:true;clicked=>{Social.run("image","","");Social.preview=Social.empty-image;}}
+            }
+        }
+    }
+}
+export component ChatWorkspace inherits Rectangle {
+    in property <bool> compact;
+    background:Theme.main-bg;clip:true;
+    property <bool> split:!root.compact && self.width>=680px;
+    TouchArea {}
+    VerticalLayout {
+        Rectangle {
+            height:48px;
+            background:root.compact && header.has-hover?Theme.card-hover:Theme.main-bg;
+            header:=TouchArea {
+                enabled:root.compact; mouse-cursor:pointer;
+                accessible-role:button;accessible-label:"Minimize messages";
+                clicked=>{Social.minimize();}
+            }
+            HorizontalLayout {
+                padding-left:12px;padding-right:10px;spacing:8px;
+                Rectangle {width:16px;
+                    Image {source:@image-url("../../../icons/2x/chiseled_bookshelf_occupied.png");width:16px;height:16px;y:(parent.height - self.height)/2;image-rendering:pixelated;}
+                }
+                Title {text:Social.streamer?"Messages hidden":"Messages";horizontal-stretch:1;height:48px;font-size:root.compact?11px:15px;}
+                if root.compact: Rectangle {width:12px;
+                    Path {width:10px;height:5px;y:(parent.height - self.height)/2;stroke:Theme.text-secondary;stroke-width:2px;commands:"M 0 0 L 5 5 L 10 0";}
+                }
+                VerticalLayout {alignment:center;HorizontalLayout {spacing:6px;
+                    Btn {text:root.compact?"Expand":"Dock";clicked=>{Social.route(root.compact?"expand":"dock","");}}
+                    if !root.compact: Btn {text:"Friends";clicked=>{Social.close();}}
+                }}
+            }
+        }
+        if !Social.streamer: HorizontalLayout {height:root.height - 48px;
+            vertical-stretch:1;
+            if root.split || Social.peer=="": People {width:root.split?220px:root.width;}
+            if Social.peer!="": Conversation {height:root.height - 48px;horizontal-stretch:1;compact:!root.split;}
+            if root.split && Social.peer=="": Note {text:"Choose a conversation";horizontal-alignment:center;horizontal-stretch:1;}
+        }
+        if Social.streamer: Label {text:"Turn off Streamer Mode to view messages.";horizontal-alignment:center;vertical-stretch:1;}
+    }
+}

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Privacy Policy — Ny-Luna Core</title>
-  <meta name="description" content="Ny-Luna Core privacy policy. 100% telemetry-free, zero tracking, local credential storage, and total respect for user privacy.">
+  <meta name="description" content="How NLC handles local data, optional Friends identities, encrypted messages and reports.">
   <meta name="keywords" content="Ny-Luna Privacy, No Telemetry Minecraft, Ad-Free Minecraft Launcher, Local Credential Storage">
   <meta name="theme-color" content="#1E2025">
   <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
@@ -15,14 +15,14 @@
   <meta property="og:site_name" content="Ny-Luna Core">
   <meta property="og:url" content="https://web.get-nlc.tech/privacy.html">
   <meta property="og:title" content="Privacy Policy — Ny-Luna Core">
-  <meta property="og:description" content="Ny-Luna Core privacy policy. 100% telemetry-free, zero tracking, local credential storage, and total respect for user privacy.">
+  <meta property="og:description" content="How NLC handles local data, optional Friends identities, encrypted messages and reports.">
   <meta property="og:image" content="https://web.get-nlc.tech/preview.png">
 
   <!-- Twitter -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:url" content="https://web.get-nlc.tech/privacy.html">
   <meta name="twitter:title" content="Privacy Policy — Ny-Luna Core">
-  <meta name="twitter:description" content="Ny-Luna Core privacy policy. 100% telemetry-free, zero tracking, local credential storage, and total respect for user privacy.">
+  <meta name="twitter:description" content="How NLC handles local data, optional Friends identities, encrypted messages and reports.">
   <meta name="twitter:image" content="https://web.get-nlc.tech/preview.png">
 
   <link rel="icon" type="image/png" href="logo.png">
@@ -61,76 +61,52 @@
 
     <main class="terms-container">
         <h1>Privacy Policy</h1>
-        <p class="last-updated">Last Updated: October 25, 2026</p>
+        <p class="last-updated">Effective December 15, 2026 · Social version 2</p>
 
         <section>
-            <h2>Introduction</h2>
-                <p>Ny-Luna Core ("we", "our", "the Project") provides a lightweight, open-source Minecraft launcher. We do not collect, transmit, sell, or share personal user data from the launcher to any central servers. This Privacy Policy explains what (if any) data may exist locally on your machine, how the launcher interacts with third-party services you choose to use, and the privacy choices you have.</p>
+            <h2>Launcher and website</h2>
+            <p>Amne-Dev maintains NLC. The launcher keeps settings, Minecraft profiles, game files, screenshots and logs on your computer. Signing in, checking for updates, looking up skins, downloading content and connecting to game servers send requests to the providers involved. These can include Microsoft, Mojang, Ely.by, GitHub, Modrinth and the server you choose. Hosting providers receive network information such as your IP address when you visit the website or use their services.</p>
         </section>
 
         <section>
-            <h2>1. What We Do NOT Do</h2>
-            <p>To be explicit: the launcher does not collect, aggregate, or transmit personal user data to the project maintainers or any central server. There is no background telemetry sent to us. Any logs, profiles, or configuration files remain on your local machine unless you explicitly choose to share them (for example, by uploading a bug report to GitHub).</p>
+            <h2>Optional Social service</h2>
+            <p>Friends and chat use an NLC service hosted on Cloudflare. Social requires confirmation that you are at least 16 and accept the current social terms. We record the policy version and time for a device. We do not ask for your birthdate. Declining leaves the launcher available.</p>
         </section>
 
         <section>
-            <h2>2. What May Exist Locally</h2>
-            <p>The launcher stores certain information locally on your computer to function correctly. Examples include:</p>
-            <ul>
-                <li><strong>Profiles & Account Tokens (local only):</strong> If you add an account (Ely.by or other), the launcher keeps the minimal data required to use that account (display name, UUID, and any local token) in your local configuration directory so you can launch the game. This data is not sent to the project maintainers.</li>
-                <li><strong>User-provided content:</strong> Skins, chosen usernames, and files you select are stored locally when used by the launcher.</li>
-                <li><strong>Optional logs you choose to save:</strong> Crash logs or debug output remain on your machine. If you choose to paste or upload them to GitHub or a support channel, you are explicitly sharing them.</li>
-            </ul>
+            <h2>Identity and contacts</h2>
+            <p>Each verified account links to one Friends ID. Multiple accounts may share an ID. We store when the next change is allowed. After the first move, each move starts a seven-day waiting period. The launcher also remembers your profile choice and waiting period locally.</p>
+            <p>We process your Friends tag, internal identifiers, device public keys, credential hashes, friend requests, relationships, blocks, privacy settings and account links to provide Social. Linking uses provider authorization to verify an account identifier. The service uses a hash of the connection IP for abuse limits. The launcher remembers chosen identity mappings locally and uses the operating system credential store for secrets. Other people can send requests using an exact tag if you allow them.</p>
         </section>
 
         <section>
-            <h2>3. How the Launcher Operates</h2>
-            <p>The launcher is designed to run on your device and only use data stored locally or data you explicitly request. Key points:</p>
-            <ul>
-                <li>The launcher does not phone home. There is no automatic upload of profiles, logs, or usage data to the maintainers' servers.</li>
-                <li>When you request remote resources (for example, fetching skins from Ely.by or checking GitHub releases), those HTTP requests are made directly from your machine to the third-party service.</li>
-                <li>If you opt into any future telemetry or error-reporting features, those will be clearly labeled and require your explicit consent before any data is transmitted.</li>
-            </ul>
+            <h2>Presence</h2>
+            <p>Your optional custom status and its expiry synchronize with your Friends identity. Accepted friends can see it when you are visible. Automatic Away uses ten minutes of inactivity in the launcher and pauses during Minecraft sessions. Only the resulting presence is shared. Keystrokes and pointer movements stay on your device. The launcher can infer multiplayer activity from game logs. Detection can miss a change or disconnect. Private mode hides multiplayer activity. Multiplayer mode shares activity without the address. Sharing a public server with accepted friends is opt-in and can disclose the address and game details. Adjust exceptions in Friends settings.</p>
         </section>
 
         <section>
-            <h2>4. Local Storage & Configuration</h2>
-            <p>The launcher stores configuration and cache locally on your computer (in the launcher config directory). This includes profiles, selected skins, installation metadata, and any locally-downloaded assets. We do not transmit your local configuration to our servers by default.</p>
+            <h2>Chats on your device</h2>
+            <p>Message history, cached images and pending sends are stored in a local encrypted database for each Friends identity. They remain until cleared or removed locally. Switching devices does not sync history. Losing the local key can make history unreadable. Someone using your unlocked device may see messages, notifications and exported files. Compare safety codes privately, especially after device changes.</p>
         </section>
 
         <section>
-            <h2>5. Third-Party Services</h2>
-            <p>The launcher may interact with third-party services you choose to use (e.g., GitHub for updates, Ely.by for skins). These interactions are direct between your client and the third party; the project does not act as an intermediary. Please review those services' privacy policies for details on how they handle data.</p>
+            <h2>Delivery and retention</h2>
+            <p>NLC compresses text when it saves space and encrypts chat content and screenshots between devices. The relay sees metadata such as sender and recipient IDs, device IDs, message type, size and timing. The undelivered inbox is capped at 500 messages or 1 MB per recipient, whichever comes first. A recipient device acknowledges local storage, then the relay removes the queued message. Undelivered content and delivery records expire within seven days. When an inbox fills, the oldest pending messages from the same sender are removed first, then the oldest from other senders. Under shared storage pressure, other queued messages can also expire early. Compact notices with identity, time and content type may remain for up to seven days after removal. Other online devices may receive copies. Edits and removals within 24 hours are best effort. Clearing local history does not erase another person’s copy.</p>
         </section>
 
         <section>
-            <h2>6. Telemetry & Analytics</h2>
-            <p>The default launcher does not send telemetry or analytics to central servers. We will never add hidden telemetry. Any future optional reporting features will be opt-in and described in the release notes and on this page.</p>
+            <h2>Screenshots and content links</h2>
+            <p>The launcher re-encodes shared images to remove metadata. Visible details remain. Original screenshots must fit within 10 MB. NLC scales them to at most 1920 pixels on the longest edge and compresses them as WebP. Compressed uploads count toward a 100 MB daily allowance per sender, reset at midnight UTC. When the shared 3 GB relay fills, the uploader’s oldest eligible screenshot is removed first, then the oldest eligible screenshot from any sender. Local history and downloaded screenshots are unaffected. Encrypted files are removed after confirmed download or expire after seven days. Modrinth sharing sends a project and version reference. File identification sends a file hash to Modrinth. Viewing a card can contact Modrinth to retrieve details.</p>
         </section>
 
         <section>
-            <h2>7. Cookies</h2>
-            <p>The web pages in this repository (the site) may use standard browser cookies for session and preferences if hosted as a web site. The launcher application itself does not use browser cookies.</p>
+            <h2>Deletion and recovery</h2>
+            <p>Account and contact records persist while needed to operate your identity. Use Friends settings to delete your account. Clear local history separately before deleting the identity. Removal from active storage can precede expiry of provider recovery copies. Cloudflare SQLite recovery can retain earlier states for up to 30 days. Other users may keep their own copies.</p>
         </section>
 
         <section>
-            <h2>8. Data Security</h2>
-            <p>We follow reasonable practices to protect data stored locally by the launcher. Because the launcher runs on your device, you are responsible for securing access to your machine and launcher config files.</p>
-        </section>
-
-        <section>
-            <h2>9. Children's Privacy</h2>
-            <p>The launcher is not intended for use by children under 13. We do not knowingly collect personal information from children under 13.</p>
-        </section>
-
-        <section>
-            <h2>10. Changes to this Policy</h2>
-            <p>We may update this Privacy Policy. When we do, we will change the "Last Updated" date on this page. Significant changes will be noted in the changelog or release notes. If any change introduces data collection (which is not planned), it will be documented and require explicit opt-in.</p>
-        </section>
-
-        <section>
-            <h2>11. Contact</h2>
-            <p>If you have questions about this policy or privacy concerns, please open an issue on the project's GitHub: <a href="https://github.com/Amne-Dev/NLC/issues" target="_blank">Project Issues</a>.</p>
+            <h2>Reports and privacy requests</h2>
+            <p>A report draft is an unencrypted file containing your reason, identity references and selected evidence, including previews of selected screenshots. Review it and send it through your mail provider to amdev+report@email.com. Delete the draft when finished. We aim to remove moderation correspondence within 90 days unless an ongoing investigation or legal obligation requires longer. For access, correction, deletion or privacy concerns contact amdev+privacy@email.com. General support is available at amdev@email.com.</p>
         </section>
     </main>
 

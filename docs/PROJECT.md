@@ -26,7 +26,7 @@
 | 10 | Pixel Icon & Typography Hardening | Purge all Unicode emojis and missing glyph boxes (`▯`); bind pixel PNGs from `icons/*.png` or pure Slint pixel shapes; strict 0px border-radius | M2 | ORIGINAL_REQUEST §R2, Survey 1 |
 | 11 | Modpacks Overview View | 1:1 parity with `03_modpacks_overview.png`, modpack card, banner, description, and "Show Mods" button | M3 | ORIGINAL_REQUEST §R1, Survey 1 |
 | 12 | Modpacks Installed Mod Grid | 1:1 parity with `media_1791798458082_bfce3214.png`, 9-mod grid, enable/disable toggle, mod count badge, back navigation | M3 | ORIGINAL_REQUEST §R1, Survey 1 |
-| 13 | Addons & Agent View | 1:1 parity with `04_addons.png`, Playtime Tracker, GitHub Skin Sync, Streamer Mode, Server Quick Join cards with sharp toggles | M3 | ORIGINAL_REQUEST §R1, Survey 1 |
+| 13 | Addons & Agent View | 1:1 parity with `04_addons.png`, Playtime Tracker, GitHub Skin Sync, Streamer Mode cards with sharp toggles | M3 | ORIGINAL_REQUEST §R1, Survey 1 |
 | 14 | Locker: Skins View | 1:1 parity with `05a_locker_skins.png`, wardrobe split layout, 2D/3D skin preview, custom upload, recent skins list | M3 | ORIGINAL_REQUEST §R1, Survey 1 |
 | 15 | Locker: Capes View | 1:1 parity with `05b_locker_capes.png`, official Mojang & Ely.by capes grid, equip action, preview viewport | M3 | ORIGINAL_REQUEST §R1, Survey 1 |
 | 16 | Locker: Wallpapers View | 1:1 parity with `05c_locker_wallpapers.png`, background wallpaper gallery, thumbnail picker, active selection | M3 | ORIGINAL_REQUEST §R1, Survey 1 |

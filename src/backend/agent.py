@@ -3,6 +3,26 @@ from __future__ import annotations
 import sys
 import os
 
+# A windowed Windows bootloader has no console. Recover the explicitly
+# inherited IPC pipes without creating a conhost process.
+if sys.platform == "win32" and getattr(sys, "frozen", False) and sys.stdin is None:
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    def _pipe_stream(which, mode):
+        get_handle = ctypes.windll.kernel32.GetStdHandle
+        get_handle.restype = wintypes.HANDLE
+        handle = get_handle(which)
+        if not handle or ctypes.windll.kernel32.GetFileType(wintypes.HANDLE(handle)) != 3:
+            return None
+        flags = os.O_BINARY | (os.O_RDONLY if mode == "r" else os.O_WRONLY)
+        return os.fdopen(msvcrt.open_osfhandle(handle, flags), mode, encoding="utf-8")
+
+    sys.stdin = _pipe_stream(-10, "r")
+    sys.stdout = _pipe_stream(-11, "w")
+    sys.stderr = _pipe_stream(-12, "w")
+
 if sys.stdout is None:
     sys.stdout = open(os.devnull, "w", encoding="utf-8")
 if sys.stderr is None:
@@ -22,7 +42,6 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 import subprocess
 from pathlib import Path
-import requests
 import urllib.parse
 import hashlib
 import uuid
@@ -39,17 +58,14 @@ Image = _LazyImageModule()
 import zipfile
 import io
 import tempfile
-import socket
-import struct
 
 # Import backend NLC subsystems
-from nlc.storage.paths import get_launcher_data_dir, get_minecraft_dir
+from nlc.core.catalog_requests import handle_loaders_list, handle_versions_list
+from nlc.core import servers
+from nlc.net import server_status
+from nlc.storage.paths import get_launcher_data_dir, get_minecraft_dir, get_config_path, get_cache_dir
 from nlc.storage.config import ConfigManager, get_default_config
 from nlc.core.vault import encrypt as vault_encrypt, decrypt as vault_decrypt
-from nlc.core.launch import patch_minecraft_launcher_launch_helpers
-from nlc.net.ms_auth import MicrosoftDeviceAuth, get_msa_client_id, get_msa_redirect_uri
-from nlc.net.elyby_auth import ElyByAuth
-from nlc.net.skin_server import LocalSkinServer
 from nlc.net.capes import (
     fetch_account_capes,
     download_and_cache_cape,
@@ -60,6 +76,22 @@ from nlc.net.capes import (
 from nlc.core.instances import sync_instance_assets
 from nlc.core.skins import deduplicate_and_reroute_skin, cleanup_duplicate_skins, is_subpath
 from nlc.core.discord_rpc import DiscordRPCManager, sync_discord_avatar
+
+def MicrosoftDeviceAuth(*args, **kwargs):
+    from nlc.net.ms_auth import MicrosoftDeviceAuth as auth
+    return auth(*args, **kwargs)
+
+
+def get_msa_client_id():
+    from nlc.net.ms_auth import get_msa_client_id as resolve
+    return resolve()
+
+
+def get_msa_redirect_uri():
+    from nlc.net.ms_auth import get_msa_redirect_uri as resolve
+    return resolve()
+
+
 class _LazyMinecraftLauncherLib:
     def __getattr__(self, name):
         import minecraft_launcher_lib
@@ -80,8 +112,8 @@ if sys.platform == "win32":
     except Exception:
         pass
 
-# Global session for connection pooling
-_session = None
+# Keep cookies and session state isolated between concurrent workers.
+_http = threading.local()
 ADDON_MANIFEST = "addon.json"
 
 # Thread-safe transport locks
@@ -98,6 +130,8 @@ _in_request_handling = False
 def emit_event(event_name: str, payload: Any = None) -> None:
     if payload is None:
         payload = {}
+    if event_name=="config_changed" and payload.get("key")=="active_profile_index" and globals().get("_friends"):
+        _friends.activate()
     if threading.current_thread() is threading.main_thread() and _in_request_handling and event_name != "download_progress":
         _deferred_events.append((event_name, payload))
         return
@@ -134,6 +168,19 @@ def _async_sync_discord_avatar(profile: Optional[Dict[str, Any]]) -> None:
             logger.debug("Background avatar sync exception: %s", e)
 
     threading.Thread(target=_worker, daemon=True, name="nlc-discord-avatar-sync").start()
+
+_discord_initialized = False
+_discord_init_lock = threading.Lock()
+
+
+def discord_status(_payload):
+    global _discord_initialized
+    with _discord_init_lock:
+        if not _discord_initialized:
+            init_discord_rpc()
+            _discord_initialized = True
+    return _discord_rpc_manager.get_status()
+
 
 def init_discord_rpc():
     try:
@@ -173,8 +220,8 @@ def init_discord_rpc():
         _discord_rpc_manager.set_show_server(show_server)
         _discord_rpc_manager.set_streamer_mode(streamer_mode)
         _discord_rpc_manager.set_player(p_name, p_uuid, p_type, p_avatar)
-        _discord_rpc_manager.start()
         if enabled:
+            _discord_rpc_manager.start()
             _discord_rpc_manager.set_idle("Play")
             if profiles and 0 <= active_idx < len(profiles):
                 _async_sync_discord_avatar(profiles[active_idx])
@@ -343,32 +390,13 @@ def init_agent_logging():
 
 
 def repair_modpack_icons():
-    try:
-        from PIL import Image
-        packs_dir = Path(get_config_dir()) / "modpacks"
-        if not packs_dir.exists():
-            return
-        for pack_folder in packs_dir.iterdir():
-            if not pack_folder.is_dir():
-                continue
-            icon_file = pack_folder / "icon.png"
-            if icon_file.exists() and icon_file.stat().st_size > 0:
-                try:
-                    with open(icon_file, "rb") as f:
-                        header = f.read(8)
-                    # PNG magic bytes: \x89PNG\r\n\x1a\n
-                    if header != b"\x89PNG\r\n\x1a\n":
-                        im = Image.open(icon_file)
-                        im.save(icon_file, format="PNG")
-                        logger.info("Repaired modpack icon for %s (converted %s to PNG format)", pack_folder.name, getattr(im, "format", "Unknown"))
-                except Exception as err:
-                    logger.warning("Failed to verify/repair icon for modpack %s: %s", pack_folder.name, err)
-    except Exception as e:
-        logger.warning("Error running repair_modpack_icons: %s", e)
+    from nlc.core.pack_icons import repair_once
+    repair_once(Path(get_config_dir()) / "modpacks")
 
 
 def get_config_manager() -> ConfigManager:
-    cfg_file = Path(get_config_dir()) / "launcher_config.json"
+    cfg_file = get_config_path(get_config_dir())
+    cfg_file.parent.mkdir(parents=True, exist_ok=True)
     return ConfigManager(config_path=cfg_file)
 
 
@@ -383,11 +411,11 @@ def get_third_party_addons_dir() -> str:
 
 
 def get_session():
-    global _session
-    if _session is None:
-        _session = requests.Session()
-        _session.headers.update({"User-Agent": "NewLauncher-Agent"})
-    return _session
+    import requests
+    if not hasattr(_http, "session"):
+        _http.session = requests.Session()
+        _http.session.headers.update({"User-Agent": "NewLauncher-Agent"})
+    return _http.session
 
 
 def get_file_sha(filepath: str) -> Optional[str]:
@@ -412,6 +440,12 @@ def handle_config_get(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any
     cfg = cm.load()
     if "offline_skin_injection" not in cfg:
         cfg["offline_skin_injection"] = cfg.get("skin_injection", cfg.get("auto_download_mod", True))
+    # Annotate the existing startup response without persisting UI validation flags.
+    if "launch_servers" in cfg:
+        try:
+            cfg["launch_servers"] = servers.update(cfg, {"operation": "list"})["servers"]
+        except (TypeError, ValueError) as exc:
+            cfg["launch_servers_error"] = str(exc)
     res = dict(cfg)
     res["status"] = "success"
     res["data"] = cfg
@@ -461,12 +495,29 @@ def handle_config_set(payload: Dict[str, Any]) -> Dict[str, Any]:
         "auto_download_mod": "offline_skin_injection",
     }
 
+    if "performance_preset" in raw_updates:
+        preset = raw_updates["performance_preset"]
+        if preset not in ("quality", "performance"):
+            raise ValueError("Unknown launcher preset.")
+        # Appearance follows preset selection in onboarding. Keep explicit overrides.
+        if "animations_enabled" not in raw_updates:
+            raw_updates.setdefault("smooth_animations", preset == "quality")
+        raw_updates.setdefault("enable_walking_mobs", preset == "quality")
+
+    if "max_download_speed_kb" in raw_updates:
+        speed = raw_updates["max_download_speed_kb"]
+        if type(speed) is not int or not 0 <= speed <= 2147483647:
+            raise ValueError("Enter a non-negative speed in KB/s.")
+        raw_updates["throttle_downloads"] = speed > 0
+
     for k in ("default_offline_name", "username"):
         if k in raw_updates and raw_updates[k]:
             validate_minecraft_username(str(raw_updates[k]))
 
     with _config_lock:
         cfg = cm.load()
+        if raw_updates.get("first_run_completed") is True and not (cfg.get("profiles") or cfg.get("accounts")):
+            raise ValueError("Choose an account before finishing setup.")
         cfg_instances = cfg.setdefault("instances", {})
         cfg_addons = cfg.setdefault("addons", {})
 
@@ -491,6 +542,8 @@ def handle_config_set(payload: Dict[str, Any]) -> Dict[str, Any]:
         if "discord_rpc" in raw_updates or "rpc_enabled" in raw_updates:
             v = raw_updates.get("discord_rpc", raw_updates.get("rpc_enabled"))
             _discord_rpc_manager.set_enabled(bool(v))
+            if v:
+                _discord_rpc_manager.start()
         if "discord_detail" in raw_updates or "rpc_detail_mode" in raw_updates:
             v = raw_updates.get("discord_detail", raw_updates.get("rpc_detail_mode"))
             _discord_rpc_manager.set_detail_mode(str(v))
@@ -506,6 +559,7 @@ def handle_config_set(payload: Dict[str, Any]) -> Dict[str, Any]:
         if "streamer_privacy" in raw_updates or "streamer_mode" in raw_updates:
             v = raw_updates.get("streamer_privacy", raw_updates.get("streamer_mode"))
             _discord_rpc_manager.set_streamer_mode(bool(v))
+            _friends_privacy(v)
         if "discord_client_id" in raw_updates:
             v = raw_updates.get("discord_client_id")
             _discord_rpc_manager.set_client_id(str(v))
@@ -885,7 +939,8 @@ def handle_accounts_auth_offline(payload: Dict[str, Any]) -> Dict[str, Any]:
             "active": True
         })
 
-    cm.save(cfg)
+    if not cm.save(cfg):
+        raise OSError("Could not save the account. Check the launcher folder.")
 
     try:
         _discord_rpc_manager.set_player(
@@ -1078,7 +1133,8 @@ def handle_accounts_auth_microsoft_start(payload: Optional[Dict[str, Any]] = Non
                     "active": True
                 })
 
-            cm.save(cfg)
+            if not cm.save(cfg):
+                raise OSError("Could not save the account. Check the launcher folder.")
 
             # 3. IMMEDIATELY update Discord RPC with the player's real name and info
             try:
@@ -1112,6 +1168,7 @@ def handle_accounts_auth_microsoft_start(payload: Optional[Dict[str, Any]] = Non
 
 
 def _fetch_elyby_skin(username: str, uuid_str: str, properties: Optional[List[Dict[str, Any]]] = None) -> str:
+    import requests
     skin_url = f"http://skinsystem.ely.by/skins/{username}.png"
     props = properties if properties else []
 
@@ -1166,6 +1223,7 @@ def _fetch_elyby_skin(username: str, uuid_str: str, properties: Optional[List[Di
 
 
 def _ensure_authlib_injector(mc_dir: str) -> str:
+    import requests
     jar_path = os.path.join(mc_dir, "authlib-injector.jar")
     if os.path.exists(jar_path) and os.path.getsize(jar_path) > 1000:
         return jar_path
@@ -1220,6 +1278,7 @@ def handle_accounts_auth_elyby(payload: Dict[str, Any]) -> Dict[str, Any]:
     if not username or not password:
         return {"status": "error", "message": "Username and password are required"}
 
+    from nlc.net.elyby_auth import ElyByAuth
     res = ElyByAuth.authenticate(username, password)
     if "error" in res:
         return {"status": "error", "message": res["error"]}
@@ -1269,7 +1328,8 @@ def handle_accounts_auth_elyby(payload: Dict[str, Any]) -> Dict[str, Any]:
             "active": True
         })
 
-    cm.save(cfg)
+    if not cm.save(cfg):
+        raise OSError("Could not save the account. Check the launcher folder.")
 
     try:
         _discord_rpc_manager.set_player(
@@ -1326,7 +1386,7 @@ def handle_system_copy_clipboard(payload: Dict[str, Any]) -> Dict[str, Any]:
                     except Exception as e:
                         logger.debug("Clipboard helper %s failed: %s", tool, e)
             if not copied:
-                logger.debug("No Linux clipboard helper (wl-copy, xclip, xsel) succeeded.")
+                raise RuntimeError("Install wl-clipboard, xclip or xsel for clipboard support.")
     return {"status": "success"}
 
 
@@ -1349,7 +1409,7 @@ def handle_system_open_folder(payload: Dict[str, Any]) -> Dict[str, Any]:
     elif target_str in ("minecraft", "minecraft-dir", ".minecraft", "latest-release", ""):
         folder_path = mc_dir
     elif target_str == "cache":
-        folder_path = os.path.join(cfg_dir, "cache")
+        folder_path = str(get_cache_dir(cfg_dir))
     elif target_str in ("java", "java-detect"):
         folder_path = r"C:\Program Files\Java" if os.path.exists(r"C:\Program Files\Java") else mc_dir
     elif os.path.isabs(target_str) and (os.path.exists(target_str) or os.path.isdir(os.path.dirname(target_str))):
@@ -1392,9 +1452,9 @@ def handle_system_open_folder(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # Mod Management Handlers
-def _resolve_instance_mods_dir(instance_id: str) -> str:
-    cm = get_config_manager()
-    cfg = cm.load()
+def _resolve_instance_mods_dir(instance_id: str, cfg=None) -> str:
+    if cfg is None:
+        cfg = get_config_manager().load()
 
     clean_id = instance_id.replace("inst-", "") if (instance_id and instance_id.startswith("inst-")) else instance_id
     clean_id = clean_id.replace("modpack-", "") if (clean_id and clean_id.startswith("modpack-")) else clean_id
@@ -1647,9 +1707,12 @@ def _download_file_atomic(
             })
 
     headers = {"User-Agent": "AmneDev/NewLauncher/1.8.2"}
+    cfg = get_config_manager().load()
+    limit = int(cfg.get("max_download_speed", 2048)) if cfg.get("limit_download_speed_enabled") else 0
     return download_file(
         url,
         dest_path,
+        rate_limit_kib=limit,
         cancel_event=cancel_event,
         pause_event=pause_event,
         chunk_size=64 * 1024,
@@ -1662,7 +1725,7 @@ def _download_file_atomic(
 
 
 def _extract_modpack_mods_internal(project_id_or_slug: str, versions: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
-    cache_dir = Path(get_config_dir()) / "cache" / "modpack_mods"
+    cache_dir = get_cache_dir(get_config_dir()) / "modpack_mods"
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache_file = cache_dir / f"{project_id_or_slug}.json"
 
@@ -1714,7 +1777,7 @@ def _extract_modpack_mods_internal(project_id_or_slug: str, versions: Optional[L
 
 
 def _cache_modrinth_icons(hits: List[Dict[str, Any]]) -> None:
-    icons_dir = Path(get_config_dir()) / "cache" / "icons"
+    icons_dir = get_cache_dir(get_config_dir()) / "icons"
     icons_dir.mkdir(parents=True, exist_ok=True)
     session = get_session()
     headers = {"User-Agent": "AmneDev/NewLauncher/1.8.2"}
@@ -1792,7 +1855,7 @@ def handle_modrinth_project_details(payload: Dict[str, Any]) -> Dict[str, Any]:
     if not project_id:
         return {"status": "error", "msg": "Missing project_id or slug"}
 
-    cache_dir = Path(get_config_dir()) / "cache" / "projects"
+    cache_dir = get_cache_dir(get_config_dir()) / "projects"
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache_file = cache_dir / f"{project_id}.json"
 
@@ -1874,19 +1937,25 @@ def handle_modrinth_project_details(payload: Dict[str, Any]) -> Dict[str, Any]:
         return {"status": "error", "msg": f"Network error: {str(exc)}"}
 
 
-def _is_real_modpack_or_instance(target_id: str) -> bool:
-    if not target_id or target_id in ("Global", "Global (.minecraft)", "__global__"):
-        return False
-    # Check modpacks
-    for mp in _load_modpacks_json():
-        if mp.get("id") == target_id or mp.get("name") == target_id or mp.get("linked_installation_id") == target_id:
-            return True
-    # Check installations
+def _modrinth_destination(target_id: str, project_type: str):
+    """Resolve one picker ID before choosing an artifact version or destination."""
+    if not target_id:
+        if project_type == "mod":
+            raise ValueError("Choose an installation or modpack for this mod.")
+        return Path(get_minecraft_dir()), {}, None
+
+    packs = _load_modpacks_json()
+    pack = next((row for row in packs if row.get("id") == target_id), None)
+    if pack is not None:
+        if Path(target_id).name != target_id or target_id in (".", ".."):
+            raise ValueError("Invalid modpack ID.")
+        return Path(get_config_dir()) / "modpacks" / target_id, pack, target_id
+
     cfg = load_launcher_config()
-    for inst in cfg.get("installations", []):
-        if inst.get("id") == target_id or inst.get("name") == target_id:
-            return True
-    return False
+    instance = next((row for row in cfg.get("installations", []) if row.get("id") == target_id), None)
+    if instance is None:
+        raise ValueError("This destination no longer exists. Select another installation.")
+    return Path(instance.get("game_directory") or get_minecraft_dir()), instance, None
 
 
 def _is_version_like_string(s: Optional[str]) -> bool:
@@ -2082,6 +2151,8 @@ def handle_modrinth_install_artifact(payload: Dict[str, Any]) -> Dict[str, Any]:
                         if v.get("id") == version_id:
                             best_ver = v
                             break
+                    else:
+                        raise ValueError("The selected version is unavailable or incompatible.")
                 version_data = best_ver
                 mr_file = next(f for f in best_ver.get("files", []) if f.get("filename", "").endswith(".mrpack"))
                 url = mr_file["url"]
@@ -2307,25 +2378,13 @@ def handle_modrinth_install_artifact(payload: Dict[str, Any]) -> Dict[str, Any]:
                 }
 
         elif project_type == "mod":
-            mods_dir = _resolve_instance_mods_dir(target_id)
-            os.makedirs(mods_dir, exist_ok=True)
+            directory, destination, pack_id = _modrinth_destination(target_id, project_type)
+            mods_dir = directory / "mods"
+            mods_dir.mkdir(parents=True, exist_ok=True)
 
             if not url:
-                loader = None
-                mc_version = None
-                packs = _load_modpacks_json()
-                for p in packs:
-                    if p.get("id") == target_id or p.get("name") == target_id or p.get("linked_installation_id") == target_id:
-                        loader = p.get("loader")
-                        mc_version = p.get("mc_version")
-                        break
-                if not loader:
-                    cfg = load_launcher_config()
-                    for inst in cfg.get("installations", []):
-                        if inst.get("id") == target_id or inst.get("name") == target_id:
-                            loader = inst.get("loader")
-                            mc_version = inst.get("version")
-                            break
+                loader = destination.get("loader")
+                mc_version = destination.get("mc_version") or destination.get("version")
 
                 v_url = f"https://api.modrinth.com/v2/project/{urllib.parse.quote(project_id)}/version"
                 params = []
@@ -2348,6 +2407,8 @@ def handle_modrinth_install_artifact(payload: Dict[str, Any]) -> Dict[str, Any]:
                         if v.get("id") == version_id:
                             best_ver = v
                             break
+                    else:
+                        raise ValueError("The selected version is unavailable or incompatible.")
                 files = best_ver.get("files", [])
                 if not files:
                     raise Exception("No downloadable files found in version")
@@ -2374,7 +2435,7 @@ def handle_modrinth_install_artifact(payload: Dict[str, Any]) -> Dict[str, Any]:
             with _config_lock:
                 packs = _load_modpacks_json()
                 for p in packs:
-                    if p.get("id") == target_id or p.get("name") == target_id or p.get("linked_installation_id") == target_id:
+                    if pack_id and p.get("id") == pack_id:
                         if not any(m.get("filename") == filename or m.get("slug") == project_id for m in p.get("mods", [])):
                             if "mods" not in p:
                                 p["mods"] = []
@@ -2416,26 +2477,8 @@ def handle_modrinth_install_artifact(payload: Dict[str, Any]) -> Dict[str, Any]:
 
         elif project_type in ("resourcepack", "shader"):
             folder_name = "shaderpacks" if project_type == "shader" else "resourcepacks"
-            cfg = load_launcher_config()
-
-            target_dir = None
-            if target_id and _is_real_modpack_or_instance(target_id):
-                for inst in cfg.get("installations", []):
-                    if inst.get("id") == target_id or inst.get("name") == target_id or str(inst.get("name", "")).lower() == target_id.lower():
-                        g_dir = inst.get("game_directory")
-                        if g_dir and os.path.exists(g_dir):
-                            target_dir = os.path.join(g_dir, folder_name)
-                        break
-                if not target_dir:
-                    mp_base = os.path.join(get_config_dir(), "modpacks")
-                    for mp in _load_modpacks_json():
-                        if mp.get("id") == target_id or mp.get("name") == target_id or str(mp.get("name", "")).lower() == target_id.lower():
-                            p_dir = os.path.join(mp_base, mp["id"])
-                            if os.path.isdir(p_dir):
-                                target_dir = os.path.join(p_dir, folder_name)
-                            break
-            if not target_dir:
-                target_dir = os.path.join(get_minecraft_dir(), folder_name)
+            directory, _, _ = _modrinth_destination(target_id, project_type)
+            target_dir = directory / folder_name
             os.makedirs(target_dir, exist_ok=True)
 
             if not url:
@@ -2452,6 +2495,8 @@ def handle_modrinth_install_artifact(payload: Dict[str, Any]) -> Dict[str, Any]:
                         if v.get("id") == version_id:
                             best_ver = v
                             break
+                    else:
+                        raise ValueError("The selected version is unavailable or incompatible.")
                 files = best_ver.get("files", [])
                 if not files:
                     raise Exception("No files in version")
@@ -2597,6 +2642,7 @@ def handle_download_resume(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 def ensure_valid_microsoft_token(profile: Dict[str, Any], force_refresh: bool = False) -> Optional[str]:
     # Validates Microsoft/Mojang token, decrypts refresh_token, refreshes if needed, and encrypts on save
+    import requests
     if not profile or profile.get("type") != "microsoft":
         raw_tok = profile.get("access_token") if profile else None
         return vault_decrypt(raw_tok) if raw_tok else None
@@ -2764,6 +2810,8 @@ def handle_skin_set_custom(payload: Dict[str, Any]) -> Dict[str, Any]:
         target_path = str(src_path)
     else:
         target_path, _ = deduplicate_and_reroute_skin(skin_src, skins_dir, copy_if_new=True)
+        if not is_subpath(target_path, skins_dir):
+            raise PermissionError("Cannot save skins to the selected directory.")
     filename = Path(target_path).name
 
     cm = get_config_manager()
@@ -2797,8 +2845,9 @@ def handle_skin_set_custom(payload: Dict[str, Any]) -> Dict[str, Any]:
         p_uuid = p.get("uuid", str(active_idx))
         head_path = extract_player_head(target_path, p_name, p_uuid, force=True)
         p["head_path"] = head_path
+        if not cm.save(cfg):
+            raise PermissionError("Could not save the skin selection.")
         _async_sync_discord_avatar(p)
-        cm.save(cfg)
         emit_event("config_changed", {"key": "profiles", "value": profiles})
 
         # If Microsoft account, stage skin upload to Mojang session servers
@@ -2821,7 +2870,6 @@ def handle_skin_set_custom(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 def handle_capes_list(payload: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     from nlc.net.capes import get_capes_cache_dir
-    from nlc.core.skin_renderer import SkinRenderer3D
 
     cm = get_config_manager()
     cfg = cm.load()
@@ -2881,6 +2929,7 @@ def handle_capes_list(payload: Optional[Dict[str, Any]] = None) -> List[Dict[str
             thumb_path = Path(local_p).parent / f"{Path(local_p).stem}_thumb.png"
             if not thumb_path.exists() or thumb_path.stat().st_size == 0:
                 try:
+                    from nlc.core.skin_renderer import SkinRenderer3D
                     thumb_img = SkinRenderer3D.render_cape_thumbnail(local_p, width=128, height=160)
                     if thumb_img:
                         thumb_img.save(thumb_path)
@@ -3112,7 +3161,6 @@ def handle_skin_flush_mojang(payload: Optional[Dict[str, Any]] = None) -> Dict[s
 
 
 def handle_skin_thumbnail_get(payload: Dict[str, Any]) -> Dict[str, Any]:
-    from nlc.core.skin_renderer import SkinRenderer3D
     skin_path = payload.get("skin_path") or ""
     model = payload.get("model", "classic")
     if not skin_path or not os.path.exists(skin_path):
@@ -3124,6 +3172,7 @@ def handle_skin_thumbnail_get(payload: Dict[str, Any]) -> Dict[str, Any]:
     thumb_path = thumbs_dir / f"thumb_{skin_stem}_{model}.png"
 
     if not thumb_path.exists() or os.path.getmtime(thumb_path) < os.path.getmtime(skin_path):
+        from nlc.core.skin_renderer import SkinRenderer3D
         frame = SkinRenderer3D.render_frame(
             skin_path=skin_path,
             yaw_deg=30.0,
@@ -3298,174 +3347,74 @@ def handle_skin_preset_delete(payload: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def handle_skin_steal_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
-    username = (payload.get("username") or "").strip()
-    if not username:
-        raise ValueError("Username cannot be empty")
+_skin_previews = {}
+_preview_lock = threading.Lock()
 
-    import urllib.request
-    import base64
-    import json
+
+def _preview_folder():
+    folder = get_cache_dir(get_config_dir()) / "steal_previews"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def handle_skin_steal_preview(payload):
+    from nlc.net.skin_fetch import retrieve
     import io
-    from nlc.core.skin_renderer import SkinRenderer3D
 
-    preview_dir = Path(get_config_dir()) / "cache" / "steal_previews"
-    preview_dir.mkdir(parents=True, exist_ok=True)
-    temp_skin_path = preview_dir / f"{username}_preview.png"
-
-    model = "classic"
-    skin_bytes = None
-
+    label, png, model = retrieve(payload.get("username", ""))
+    ticket = uuid.uuid4().hex
     try:
-        mojang_url = f"https://api.mojang.com/users/profiles/minecraft/{username}"
-        req = urllib.request.Request(mojang_url, headers={"User-Agent": "NLC-Launcher"})
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            data = json.loads(resp.read().decode())
-            uuid_str = data.get("id")
+        folder = _preview_folder()
+        with _preview_lock:
+            for key, entry in list(_skin_previews.items()):
+                if entry[0] < time.monotonic() or len(_skin_previews) >= 32:
+                    _skin_previews.pop(key)
+                    (folder / (key + ".png")).unlink(missing_ok=True)
+            for old in folder.glob("*.png"):
+                if old.stat().st_mtime < time.time() - 1800:
+                    old.unlink(missing_ok=True)
+        path = folder / (ticket + ".png")
+        with path.open("xb") as out:
+            out.write(png)
+        model = model or detect_skin_model(path)
+        from nlc.core.skin_renderer import SkinRenderer3D
+        frame = SkinRenderer3D.render_frame(skin_path=str(path), yaw_deg=25.0, pitch_deg=5.0,
+            walk_phase=0.0, width=240, height=280, model=model)
+        if frame is None:
+            raise ValueError("Failed to render skin preview.")
+        buf = io.BytesIO()
+        frame.save(buf, format="PNG")
+    except OSError:
+        raise ValueError("Cannot write the skin preview. Check cache permissions.") from None
+    with _preview_lock:
+        _skin_previews[ticket] = (time.monotonic()+900, label, model, hashlib.sha256(png).digest())
+    return {"status":"success", "username":label, "model":model, "preview_id":ticket,
+            "preview_base64":base64.b64encode(buf.getvalue()).decode("ascii")}
 
-        if uuid_str:
-            session_url = f"https://sessionserver.mojang.com/session/minecraft/profile/{uuid_str}"
-            req_s = urllib.request.Request(session_url, headers={"User-Agent": "NLC-Launcher"})
-            with urllib.request.urlopen(req_s, timeout=5) as resp_s:
-                data_s = json.loads(resp_s.read().decode())
-                for prop in data_s.get("properties", []):
-                    if prop.get("name") == "textures":
-                        tex_json = json.loads(base64.b64decode(prop.get("value", "")).decode())
-                        skin_info = (tex_json.get("textures") or {}).get("SKIN") or {}
-                        skin_url = skin_info.get("url")
-                        meta = skin_info.get("metadata") or {}
-                        if meta.get("model") == "slim":
-                            model = "slim"
-                        if skin_url:
-                            req_dl = urllib.request.Request(skin_url, headers={"User-Agent": "NLC-Launcher"})
-                            with urllib.request.urlopen(req_dl, timeout=5) as resp_dl:
-                                skin_bytes = resp_dl.read()
-                        break
-    except Exception as exc:
-        logger.warning("Mojang API lookup failed for %s: %s, falling back to minotar", username, exc)
 
-    if not skin_bytes:
+def handle_skin_steal(payload):
+    ticket = payload.get("preview_id")
+    if not ticket and payload.get("username"):
+        ticket = handle_skin_steal_preview(payload)["preview_id"]
+    with _preview_lock:
+        entry = _skin_previews.get(ticket)
+    if not entry or entry[0] < time.monotonic():
+        raise ValueError("Preview expired. Fetch the skin again.")
+    _, label, model, digest = entry
+    try:
+        path = _preview_folder() / (ticket + ".png")
+        if path.is_symlink() or not path.is_file() or hashlib.sha256(path.read_bytes()).digest() != digest:
+            raise ValueError("Preview changed. Fetch the skin again.")
+        result = handle_skin_set_custom({"skin_path":str(path),"model":model})
         try:
-            minotar_url = f"https://minotar.net/skin/{username}"
-            req_m = urllib.request.Request(minotar_url, headers={"User-Agent": "NLC-Launcher"})
-            with urllib.request.urlopen(req_m, timeout=5) as resp_m:
-                skin_bytes = resp_m.read()
-        except Exception as exc2:
-            logger.error("Minotar fallback failed for %s: %s", username, exc2)
-            raise RuntimeError(f"Could not find skin for player '{username}'")
-
-    if not skin_bytes:
-        raise RuntimeError(f"Could not find skin for player '{username}'")
-
-    with open(temp_skin_path, "wb") as f_out:
-        f_out.write(skin_bytes)
-
-    if model != "slim" and temp_skin_path.exists():
-        model = detect_skin_model(temp_skin_path)
-
-    # Render 3D preview frame
-    frame = SkinRenderer3D.render_frame(
-        skin_path=str(temp_skin_path),
-        yaw_deg=25.0,
-        pitch_deg=5.0,
-        walk_phase=0.0,
-        width=240,
-        height=280,
-        model=model,
-    )
-    if frame is None:
-        raise RuntimeError("Failed to render preview frame for skin")
-
-    buf = io.BytesIO()
-    frame.save(buf, format="PNG")
-    preview_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
-
-    return {
-        "status": "success",
-        "username": username,
-        "model": model,
-        "preview_base64": preview_b64,
-        "temp_skin_path": str(temp_skin_path),
-    }
-
-
-def handle_skin_steal(payload: Dict[str, Any]) -> Dict[str, Any]:
-    username = (payload.get("username") or "").strip()
-    if not username:
-        raise ValueError("Username cannot be empty")
-
-    import urllib.request
-    import base64
-    import json
-    import shutil
-
-    skins_dir = Path(get_config_dir()) / "skins"
-    skins_dir.mkdir(parents=True, exist_ok=True)
-
-    out_p = skins_dir / f"{username}.png"
-    temp_skin_path = payload.get("temp_skin_path")
-    model = payload.get("model") or "classic"
-
-    if temp_skin_path and os.path.exists(temp_skin_path):
-        shutil.copy2(temp_skin_path, out_p)
-        target_skin_path = str(out_p)
-    else:
-        target_skin_path = None
-        try:
-            mojang_url = f"https://api.mojang.com/users/profiles/minecraft/{username}"
-            req = urllib.request.Request(mojang_url, headers={"User-Agent": "NLC-Launcher"})
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                data = json.loads(resp.read().decode())
-                uuid_str = data.get("id")
-
-            if uuid_str:
-                session_url = f"https://sessionserver.mojang.com/session/minecraft/profile/{uuid_str}"
-                req_s = urllib.request.Request(session_url, headers={"User-Agent": "NLC-Launcher"})
-                with urllib.request.urlopen(req_s, timeout=5) as resp_s:
-                    data_s = json.loads(resp_s.read().decode())
-                    for prop in data_s.get("properties", []):
-                        if prop.get("name") == "textures":
-                            tex_json = json.loads(base64.b64decode(prop.get("value", "")).decode())
-                            skin_info = (tex_json.get("textures") or {}).get("SKIN") or {}
-                            skin_url = skin_info.get("url")
-                            meta = skin_info.get("metadata") or {}
-                            if meta.get("model") == "slim":
-                                model = "slim"
-                            if skin_url:
-                                req_dl = urllib.request.Request(skin_url, headers={"User-Agent": "NLC-Launcher"})
-                                with urllib.request.urlopen(req_dl, timeout=5) as resp_dl:
-                                    with open(out_p, "wb") as f_out:
-                                        f_out.write(resp_dl.read())
-                                target_skin_path = str(out_p)
-                            break
-        except Exception as exc:
-            logger.warning("Mojang API lookup failed for %s: %s, falling back to minotar", username, exc)
-
-        if not target_skin_path:
-            try:
-                minotar_url = f"https://minotar.net/skin/{username}"
-                req_m = urllib.request.Request(minotar_url, headers={"User-Agent": "NLC-Launcher"})
-                with urllib.request.urlopen(req_m, timeout=5) as resp_m:
-                    with open(out_p, "wb") as f_out:
-                        f_out.write(resp_m.read())
-                target_skin_path = str(out_p)
-            except Exception as exc2:
-                logger.error("Minotar fallback failed for %s: %s", username, exc2)
-                raise RuntimeError(f"Could not fetch skin for '{username}': {exc2}")
-
-    target_skin_path, _ = deduplicate_and_reroute_skin(target_skin_path, skins_dir, copy_if_new=False)
-
-    handle_skin_set_custom({
-        "skin_path": target_skin_path,
-        "model": model,
-    })
-
-    return {
-        "status": "success",
-        "username": username,
-        "skin_path": target_skin_path,
-        "model": model,
-    }
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass  # stale preview cleanup will retry
+    except OSError:
+        raise ValueError("Cannot save skins. Check the launcher folder permissions.") from None
+    with _preview_lock:
+        _skin_previews.pop(ticket,None)
+    return dict(result, username=label)
 
 
 OFFICIAL_WALLPAPERS = [
@@ -3802,6 +3751,15 @@ def handle_wallpapers_open_folder(payload: Optional[Dict[str, Any]] = None) -> D
     return {"status": "success", "path": str(user_wp_dir)}
 
 
+def handle_release_renderer(payload=None):
+    # Cleanup must never load NumPy on a launcher that has not used Locker.
+    module = sys.modules.get("nlc.core.skin_renderer")
+    renderer = getattr(module, "SkinRenderer3D", None)
+    if renderer is not None:
+        renderer.release_cache()
+    return {"ok": True}
+
+
 def handle_skin_render_frame(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     from nlc.core.skin_renderer import SkinRenderer3D
 
@@ -4027,7 +3985,39 @@ def ensure_java_runtime(version: str, mc_dir: str, launch_callbacks: Optional[Di
 
 
 # Launch Engine Handlers
+_friends = None
+
+
+def _friends_privacy(enabled):
+    if _friends:
+        _friends.streamer = bool(enabled)
+        if _friends.enabled:
+            _friends.submit({"op": "publish"})
+
+
+def handle_friends(payload):
+    global _friends
+    if _friends is None:
+        from nlc.core.social import Social
+        _friends = Social(get_config_dir(), emit_event, lambda: get_config_manager().load(),
+                           handle_launch_game, handle_servers, handle_system_copy_clipboard)
+    if payload.get("op") in ("authenticated", "publish","stop","chat_receive","chat_setup"):
+        raise ValueError("Invalid Friends command.")
+    return _friends.submit(payload)
+
+
+def handle_restart_available(payload=None):
+    with _process_lock:
+        busy = bool(_running_processes or _foreground_transfers)
+        if _background_update:
+            busy = busy or _background_update.installing or _background_update.phase in (
+                "checking", "downloading", "verifying", "installing",
+            )
+        return {"available": not busy}
+
+
 def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
+    from nlc.core.launch import patch_minecraft_launcher_launch_helpers
     patch_minecraft_launcher_launch_helpers()
 
     try:
@@ -4041,6 +4031,31 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
     clean_id = inst_id.replace("inst-", "") if (inst_id and inst_id.startswith("inst-")) else inst_id
 
     inst = next((i for i in cfg.get("installations", []) if i.get("id") in (inst_id, clean_id, f"inst-{inst_id}")), None)
+    server_id = payload.get("server_id")
+    address = None
+    if payload.get("friend_address"):
+        from nlc.core.friends import public_address
+        address = public_address(payload["friend_address"])
+        inst = servers.installation(cfg, inst_id)
+        payload = {}
+    discovery_key = None
+    if isinstance(server_id, str) and server_id.startswith("directory:"):
+        from nlc.net import server_directory
+        if cfg.get("server_discovery") != "enabled":
+            raise ValueError("Enable server discovery first.")
+        discovery_key = server_id.removeprefix("directory:")
+        target = server_directory.lookup(_directory_path(), discovery_key)
+        inst = servers.installation(cfg, inst_id)
+        address = servers.quick_play_address(target["address"])
+        server_id = None
+        payload = {}
+    if server_id:
+        target = servers.find(servers.collection(cfg), server_id)
+        inst_id = target["installation_id"]
+        inst = servers.installation(cfg, inst_id)
+        address = servers.quick_play_address(target["address"])
+        # Never use the standalone launcher's fallback or stale UI overrides.
+        payload = {}
     if not inst:
         mp_file = Path(get_config_dir()) / "modpacks.json"
         if mp_file.exists():
@@ -4068,7 +4083,7 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
     loader = payload.get("loader") or inst.get("loader", "Vanilla")
     fu_val = payload.get("force_update", False)
     force_update = (fu_val in (True, 1)) if not isinstance(fu_val, str) else fu_val.strip().lower() in ("true", "1", "yes")
-    is_mock = bool(payload.get("mock", False) or version == "mock" or payload.get("is_mock", False))
+    is_mock = not server_id and bool(payload.get("mock", False) or version == "mock" or payload.get("is_mock", False))
 
     active_idx = cfg.get("active_profile_index", cfg.get("current_profile_index", 0))
     profiles = cfg.get("profiles", [])
@@ -4092,13 +4107,26 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     cancel_event = threading.Event()
     with _process_lock:
+        if _background_update and _background_update.installing:
+            raise ValueError("An update is being installed. Launch Minecraft after restarting.")
+        if server_id and any(p.get("server_id") == server_id for p in _running_processes.values()):
+            raise ValueError("This server is already launching or running.")
         _running_processes[launch_id] = {
+            "server_id": server_id,
             "proc": None,
             "cancel_event": cancel_event,
             "skin_server": None,
             "installation_id": inst_id,
             "start_time": time.time(),
         }
+
+    def launch_state(event):
+        if server_id:
+            event["server_id"] = server_id
+        emit_event("launch_state_changed", event)
+
+    if _friends:
+        _friends.game(launch_id, "start", version=version, loader=loader)
 
     def _execute_launch_sequence():
         # Brief pause to guarantee correlated response frame is flushed to stdout before push events
@@ -4108,7 +4136,7 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
             if cancel_event.is_set():
                 raise RuntimeError("Launch cancelled by user")
 
-            emit_event("launch_state_changed", {
+            launch_state({
                 "state": "verifying",
                 "launch_id": launch_id,
                 "progress": 0.0,
@@ -4121,7 +4149,7 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
                 with _CACHE_LOCK:
                     _VERSION_CACHE.clear()
 
-                modpack_cache_dir = Path(get_config_dir()) / "cache" / "modpack_mods"
+                modpack_cache_dir = get_cache_dir(get_config_dir()) / "modpack_mods"
                 if modpack_cache_dir.is_dir():
                     shutil.rmtree(modpack_cache_dir, ignore_errors=True)
 
@@ -4129,7 +4157,7 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
                 time.sleep(0.05)
                 if cancel_event.is_set():
                     raise RuntimeError("Launch cancelled by user")
-                emit_event("launch_state_changed", {
+                launch_state({
                     "state": "downloading",
                     "launch_id": launch_id,
                     "progress": 50.0,
@@ -4138,7 +4166,7 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
                 time.sleep(0.05)
                 if cancel_event.is_set():
                     raise RuntimeError("Launch cancelled by user")
-                emit_event("launch_state_changed", {
+                launch_state({
                     "state": "running",
                     "launch_id": launch_id,
                     "pid": 99999,
@@ -4150,7 +4178,7 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
                 })
                 emit_event("game_log", {"launch_id": launch_id, "line": "[Mock] Minecraft started."})
                 time.sleep(0.1)
-                emit_event("launch_state_changed", {
+                launch_state({
                     "state": "stopped",
                     "launch_id": launch_id,
                     "exit_code": 0,
@@ -4168,16 +4196,16 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
             mc_dir = get_minecraft_dir()
 
             curr_prog = [0]
-            max_prog = [100]
+            max_prog = [0]
 
             def _set_status(msg: str):
                 if cancel_event.is_set():
                     raise RuntimeError("Launch cancelled by user")
                 pct = float(curr_prog[0]) / float(max_prog[0]) * 100.0 if max_prog[0] > 0 else 0.0
-                emit_event("launch_state_changed", {
+                launch_state({
                     "state": "downloading",
                     "launch_id": launch_id,
-                    "progress": pct,
+                    "progress": pct, "measurable": max_prog[0]>0,
                     "message": msg or "Downloading assets..."
                 })
 
@@ -4186,15 +4214,16 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
                     raise RuntimeError("Launch cancelled by user")
                 curr_prog[0] = val
                 pct = float(curr_prog[0]) / float(max_prog[0]) * 100.0 if max_prog[0] > 0 else 0.0
-                emit_event("launch_state_changed", {
+                launch_state({
                     "state": "downloading",
                     "launch_id": launch_id,
-                    "progress": pct,
+                    "progress": pct, "measurable": max_prog[0]>0,
                     "message": f"Downloading assets ({curr_prog[0]}/{max_prog[0]})..."
                 })
 
             def _set_max(val: int):
-                max_prog[0] = max(1, val)
+                curr_prog[0]=0
+                max_prog[0] = max(0, val)
 
             launch_callbacks = {
                 "setStatus": _set_status,
@@ -4206,16 +4235,19 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
             if version == "latest-release":
                 try:
                     actual_version = minecraft_launcher_lib.utils.get_latest_version()["release"]
-                except Exception:
+                except Exception as exc:
+                    if address:
+                        raise RuntimeError("Could not resolve the latest Minecraft release.") from exc
                     actual_version = "1.20.4"
 
+            friends_version = actual_version
             # 1. Resolve and verify Java runtime (auto-downloading official Mojang runtime if missing)
             custom_java = inst.get("java_executable") or payload.get("custom_java")
             if custom_java and os.path.isfile(custom_java):
                 java_exec = custom_java
             else:
                 try:
-                    emit_event("launch_state_changed", {
+                    launch_state({
                         "state": "downloading",
                         "launch_id": launch_id,
                         "progress": 5.0,
@@ -4240,7 +4272,7 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
             base_mc_ver = _extract_base_mc_version(actual_version)
             if base_mc_ver and (not are_version_libraries_complete(base_mc_ver, mc_dir) or force_update):
                 logger.info("Base Minecraft %s is missing libraries or files. Installing...", base_mc_ver)
-                emit_event("launch_state_changed", {
+                launch_state({
                     "state": "downloading",
                     "launch_id": launch_id,
                     "progress": 8.0,
@@ -4252,7 +4284,7 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
             if loader_lower == "fabric":
                 fabric_found = next((v for v in installed_versions if "fabric" in v.lower() and actual_version in v), None)
                 if not fabric_found or force_update:
-                    emit_event("launch_state_changed", {"state": "downloading", "launch_id": launch_id, "progress": 10.0, "message": f"Installing Fabric for {actual_version}..."})
+                    launch_state({"state": "downloading", "launch_id": launch_id, "progress": 10.0, "message": f"Installing Fabric for {actual_version}..."})
                     minecraft_launcher_lib.fabric.install_fabric(actual_version, mc_dir, callback=launch_callbacks, java=java_exec)
                     installed_versions_new = [v["id"] for v in minecraft_launcher_lib.utils.get_installed_versions(mc_dir)]
                     fabric_found = next((v for v in installed_versions_new if "fabric" in v.lower() and actual_version in v), None)
@@ -4263,7 +4295,7 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
             elif loader_lower == "forge":
                 forge_found = next((v for v in installed_versions if "forge" in v.lower() and actual_version in v), None)
                 if not forge_found or force_update:
-                    emit_event("launch_state_changed", {"state": "downloading", "launch_id": launch_id, "progress": 10.0, "message": f"Installing Forge for {actual_version}..."})
+                    launch_state({"state": "downloading", "launch_id": launch_id, "progress": 10.0, "message": f"Installing Forge for {actual_version}..."})
                     try:
                         forge_ver = minecraft_launcher_lib.forge.find_forge_version(actual_version)
                         if forge_ver:
@@ -4279,7 +4311,7 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
             elif loader_lower == "quilt":
                 quilt_found = next((v for v in installed_versions if "quilt" in v.lower() and actual_version in v), None)
                 if not quilt_found or force_update:
-                    emit_event("launch_state_changed", {"state": "downloading", "launch_id": launch_id, "progress": 10.0, "message": f"Installing Quilt for {actual_version}..."})
+                    launch_state({"state": "downloading", "launch_id": launch_id, "progress": 10.0, "message": f"Installing Quilt for {actual_version}..."})
                     try:
                         minecraft_launcher_lib.quilt.install_quilt(actual_version, mc_dir, callback=launch_callbacks, java=java_exec)
                         installed_versions_new = [v["id"] for v in minecraft_launcher_lib.utils.get_installed_versions(mc_dir)]
@@ -4293,7 +4325,7 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
             elif loader_lower == "neoforge":
                 neoforge_found = next((v for v in installed_versions if "neoforge" in v.lower() and (actual_version in v or v in actual_version)), None)
                 if not neoforge_found or force_update:
-                    emit_event("launch_state_changed", {
+                    launch_state({
                         "state": "downloading",
                         "launch_id": launch_id,
                         "progress": 10.0,
@@ -4324,7 +4356,7 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
                     actual_version = neoforge_found
             elif loader_lower == "vanilla":
                 if actual_version not in installed_versions or not are_version_libraries_complete(actual_version, mc_dir) or force_update:
-                    emit_event("launch_state_changed", {"state": "downloading", "launch_id": launch_id, "progress": 10.0, "message": f"Installing Vanilla {actual_version}..."})
+                    launch_state({"state": "downloading", "launch_id": launch_id, "progress": 10.0, "message": f"Installing Vanilla {actual_version}..."})
                     minecraft_launcher_lib.install.install_minecraft_version(actual_version, mc_dir, callback=launch_callbacks)
 
             username = profile.get("name", "Steve")
@@ -4375,7 +4407,8 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
                 enable_skin_inj = cfg.get("offline_skin_injection", cfg.get("skin_injection", cfg.get("auto_download_mod", True)))
                 skin_path = profile.get("skin_path")
                 if enable_skin_inj and skin_path and os.path.exists(skin_path):
-                    emit_event("launch_state_changed", {"state": "injecting", "launch_id": launch_id, "progress": 85.0, "message": "Starting local skin proxy..."})
+                    launch_state({"state": "injecting", "launch_id": launch_id, "progress": 85.0, "message": "Starting local skin proxy..."})
+                    from nlc.net.skin_server import LocalSkinServer
                     local_skin_server = LocalSkinServer(port=0)
                     skin_url = local_skin_server.start(skin_path, username, launch_uuid, profile.get("skin_model", "classic"))
                     jar_path = _ensure_authlib_injector(mc_dir)
@@ -4474,7 +4507,14 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
                 if port_target:
                     options["port"] = str(port_target).strip()
 
+            if cancel_event.is_set():
+                raise RuntimeError("Launch cancelled by user")
+            if address:
+                options["quickPlayMultiplayer"] = address
             command = minecraft_launcher_lib.command.get_minecraft_command(actual_version, mc_dir, options)
+            if address:
+                servers.complete_command(command, address)
+                launch_state({"state": "launching", "launch_id": launch_id, "message": "Starting Minecraft..."})
 
             creationflags = 0
             if sys.platform == "win32":
@@ -4508,7 +4548,12 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
                         "instance_id": inst_id
                     }
 
-            emit_event("launch_state_changed", {
+            if server_id:
+                try:
+                    handle_servers({"operation": "started", "id": server_id})
+                except (ValueError, OSError) as exc:
+                    logger.warning("Could not record server launch: %s", exc)
+            launch_state({
                 "state": "running",
                 "launch_id": launch_id,
                 "pid": proc.pid,
@@ -4532,12 +4577,17 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
                 )
             except Exception as e:
                 logger.warning("Error setting Discord playing state: %s", e)
+            if _friends:
+                _friends.game(launch_id, "running", version=friends_version)
             if proc.stdout:
                 for line in proc.stdout:
                     l = line.strip()
                     if l:
                         logger.info("[Minecraft] %s", l)
                         emit_event("game_log", {"launch_id": launch_id, "line": l})
+
+                        if _friends and _friends.enabled:
+                            _friends.game(launch_id, "log", l)
 
                         # Dynamic Discord RPC In-Game State Detection
                         try:
@@ -4567,12 +4617,13 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
             except Exception as e:
                 logger.warning("Auto recording play session failed: %s", e)
 
-            emit_event("launch_state_changed", {
-                "state": "stopped",
+            failed = bool(server_id and proc.returncode and not cancel_event.is_set())
+            launch_state({
+                "state": "error" if failed else "stopped",
                 "launch_id": launch_id,
                 "exit_code": proc.returncode,
                 "session_seconds": elapsed,
-                "message": "Game session ended"
+                "message": f"Minecraft exited with code {proc.returncode}" if failed else "Game session ended"
             })
             emit_event("game_session_ended", {
                 "launch_id": launch_id,
@@ -4581,22 +4632,36 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
                 "exit_code": proc.returncode
             })
         except Exception as exc:
-            logger.exception("Launch failed: %s", exc)
-            emit_event("launch_state_changed", {
-                "state": "error",
+            if not cancel_event.is_set():
+                logger.exception("Launch failed: %s", exc)
+            launch_state({
+                "state": "stopped" if server_id and cancel_event.is_set() else "error",
                 "launch_id": launch_id,
                 "message": str(exc)
             })
         finally:
+            if _friends:
+                _friends.game(launch_id, "end")
             if local_skin_server:
                 local_skin_server.stop()
             with _process_lock:
+                global _last_game_end
                 _running_processes.pop(launch_id, None)
+                if not _running_processes:
+                    _last_game_end=time.monotonic()
+                    if _background_update:
+                        _background_update.game_ended()
             try:
                 _discord_rpc_manager.set_idle()
             except Exception:
                 pass
 
+    if discovery_key:
+        with _config_lock:
+            current = cm.load()
+            current.setdefault("discovery_installations", {})[discovery_key] = inst_id
+            current["last_discovery_installation"] = inst_id
+            cm.save(current)
     threading.Thread(target=_execute_launch_sequence, daemon=True, name=f"launch-{launch_id[:8]}").start()
     return {"status": "launching", "launch_id": launch_id}
 
@@ -4653,29 +4718,6 @@ def addon_normalize_config(addons_config):
     if not isinstance(normalized.get("playtime_tracker"), dict):
         normalized["playtime_tracker"] = {}
 
-    saved_servers = normalized.get("saved_servers", [])
-    if not isinstance(saved_servers, list):
-        saved_servers = []
-
-    normalized_servers = []
-    for server in saved_servers:
-        if not isinstance(server, dict):
-            continue
-        address = str(server.get("address", "")).strip()
-        if not address:
-            continue
-        port = server.get("port", 25565)
-        try:
-            port = int(port)
-        except Exception:
-            port = 25565
-        normalized_servers.append({
-            "id": str(server.get("id") or uuid.uuid4()),
-            "name": str(server.get("name") or address),
-            "address": address,
-            "port": port,
-        })
-    normalized["saved_servers"] = normalized_servers
     return normalized
 
 
@@ -4710,45 +4752,6 @@ def addon_record_play_session(addons_config, inst_id, session_seconds, server_ad
             last_server = f"{last_server}:{server_port}"
         stats["last_server"] = last_server
 
-    return normalized
-
-
-def addon_add_saved_server(addons_config, name, address, port):
-    normalized = addon_normalize_config(addons_config)
-    address = str(address or "").strip()
-    port = str(port or "25565").strip()
-    name = str(name or "").strip()
-
-    if not address:
-        raise ValueError("Enter a server address first.")
-
-    if ":" in address and address.count(":") == 1:
-        host_part, maybe_port = address.rsplit(":", 1)
-        if maybe_port.isdigit():
-            address = host_part
-            if not port or port == "25565":
-                port = maybe_port
-
-    if not port:
-        port = "25565"
-    if not port.isdigit():
-        raise ValueError("Server port must be a number.")
-
-    normalized.setdefault("saved_servers", []).append({
-        "id": str(uuid.uuid4()),
-        "name": name or address,
-        "address": address,
-        "port": int(port),
-    })
-    return normalized
-
-
-def addon_remove_saved_server(addons_config, server_id):
-    normalized = addon_normalize_config(addons_config)
-    normalized["saved_servers"] = [
-        server for server in normalized.get("saved_servers", [])
-        if str(server.get("id")) != str(server_id)
-    ]
     return normalized
 
 
@@ -5015,6 +5018,7 @@ def run_third_party_addon_action(addon_id, action_id, payload=None):
 
 
 def handle_gh_skin_sync(payload):
+    import requests
     repo = payload.get("repo") or payload.get("gh_repo")
     token = payload.get("token") or payload.get("gh_token")
     if token:
@@ -5112,6 +5116,7 @@ def handle_gh_skin_sync(payload):
 
 
 def handle_search_mods(payload):
+    import requests
     try:
         query = payload.get("query")
         limit = payload.get("limit", 20)
@@ -5147,7 +5152,7 @@ def handle_search_mods(payload):
         url = f"https://api.modrinth.com/v2/search?{params}"
         headers = {"User-Agent": "AmneDev/NewLauncher/1.8.2"}
 
-        cache_dir = Path(get_config_dir()) / "cache" / "search"
+        cache_dir = get_cache_dir(get_config_dir()) / "search"
         cache_dir.mkdir(parents=True, exist_ok=True)
         cache_key = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
         cache_file = cache_dir / f"{cache_key}.json"
@@ -5207,6 +5212,7 @@ def handle_addons_set_streamer_mode(payload: Dict[str, Any]) -> Dict[str, Any]:
         addons = addon_set_streamer_mode(raw_addons, enabled)
         cfg["addons"] = addons
         cm.save(cfg)
+    _friends_privacy(enabled)
     emit_event("config_changed", {"key": "streamer_mode", "value": enabled})
     return {
         "status": "success",
@@ -5280,49 +5286,6 @@ def handle_addons_record_play_session(payload: Dict[str, Any]) -> Dict[str, Any]
     return {"status": "success", "data": updated}
 
 
-def handle_addons_get_saved_servers(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    try:
-        cfg = load_launcher_config()
-        addons = cfg.get("addons", {})
-        normalized = addon_normalize_config(addons)
-        return {"status": "success", "servers": normalized.get("saved_servers", []), "data": normalized}
-    except Exception as e:
-        return {"status": "error", "msg": str(e), "servers": []}
-
-
-def handle_addons_add_saved_server(payload: Dict[str, Any]) -> Dict[str, Any]:
-    try:
-        cm = get_config_manager()
-        with _config_lock:
-            cfg = cm.load()
-            raw_addons = payload.get("addons") if payload.get("addons") is not None else cfg.get("addons", {})
-            updated = addon_add_saved_server(
-                raw_addons,
-                payload.get("name"),
-                payload.get("address"),
-                payload.get("port"),
-            )
-            cfg["addons"] = updated
-            cm.save(cfg)
-        return {"status": "success", "data": updated, "servers": updated.get("saved_servers", [])}
-    except Exception as e:
-        return {"status": "error", "msg": str(e)}
-
-
-def handle_addons_remove_saved_server(payload: Dict[str, Any]) -> Dict[str, Any]:
-    try:
-        cm = get_config_manager()
-        with _config_lock:
-            cfg = cm.load()
-            addons = cfg.get("addons", {})
-            updated = addon_remove_saved_server(addons, payload.get("server_id"))
-            cfg["addons"] = updated
-            cm.save(cfg)
-        return {"status": "success", "data": updated, "servers": updated.get("saved_servers", [])}
-    except Exception as e:
-        return {"status": "error", "msg": str(e)}
-
-
 def handle_addons_list_screenshots(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     if payload is None:
         payload = {}
@@ -5393,303 +5356,173 @@ def handle_addons_delete_screenshot(payload: Dict[str, Any]) -> Dict[str, Any]:
         return {"status": "error", "msg": str(e)}
 
 
-def handle_server_ping(payload: Dict[str, Any]) -> Dict[str, Any]:
-    host = payload.get("host") or payload.get("address") or "localhost"
-    port = int(payload.get("port") or 25565)
-    timeout_sec = float(payload.get("timeout") or 3.0)
+def server_cache():
+    return get_cache_dir(get_config_dir()) / "server-icons"
 
-    start_time = time.time()
+
+_server_sync_event = threading.Event()
+_server_sync_guard = threading.Lock()
+_server_sync_thread = None
+
+
+def handle_server_sync(_payload):
+    with _config_lock:
+        cfg = get_config_manager().load()
+    if cfg.get("launch_servers") or (Path(get_config_dir()) / "multiplayer-ownership.json").exists():
+        _schedule_server_sync()
+    return {"status": "success"}
+
+
+def _schedule_server_sync():
+    global _server_sync_thread
+    # Warm native dependencies on the request thread before it returns to stdin.
     try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.settimeout(timeout_sec)
-        sock.connect((host, port))
-        latency_ms = int((time.time() - start_time) * 1000)
+        from nlc.core import server_sync
+    except (ImportError, OSError) as exc:
+        emit_event("multiplayer_sync_warning", {"message": str(exc)})
+        return
+    with _server_sync_guard:
+        _server_sync_event.set()
+        if _server_sync_thread is None:
+            _server_sync_thread = threading.Thread(target=_server_sync_loop, args=(server_sync,), daemon=True,
+                                                   name="minecraft-server-sync")
+            _server_sync_thread.start()
 
-        def pack_varint(val):
-            out = bytearray()
-            while True:
-                part = val & 0x7F
-                val >>= 7
-                out.append(part | (0x80 if val != 0 else 0))
-                if val == 0:
-                    break
-            return bytes(out)
 
-        host_bytes = host.encode("utf-8")
-        handshake_payload = (
-            b"\x00"
-            + pack_varint(765)
-            + pack_varint(len(host_bytes))
-            + host_bytes
-            + struct.pack(">H", port)
-            + pack_varint(1)
-        )
-        handshake_packet = pack_varint(len(handshake_payload)) + handshake_payload
-        sock.sendall(handshake_packet)
-        sock.sendall(b"\x01\x00")
-
-        def read_varint(s):
-            val = 0
-            shift = 0
-            for _ in range(5):
-                b = s.recv(1)
-                if not b:
-                    raise EOFError("Socket closed")
-                byte = b[0]
-                val |= (byte & 0x7F) << shift
-                shift += 7
-                if not (byte & 0x80):
-                    return val
-            raise ValueError("Varint too long")
-
-        _resp_len = read_varint(sock)
-        _packet_id = read_varint(sock)
-        json_len = read_varint(sock)
-
-        raw_data = bytearray()
-        while len(raw_data) < json_len:
-            chunk = sock.recv(min(4096, json_len - len(raw_data)))
-            if not chunk:
-                break
-            raw_data.extend(chunk)
-
-        sock.close()
-        server_info = json.loads(raw_data.decode("utf-8", errors="replace"))
-
-        motd = ""
-        desc = server_info.get("description", "")
-        if isinstance(desc, dict):
-            motd = desc.get("text", "")
-            if "extra" in desc and isinstance(desc["extra"], list):
-                motd += "".join(e.get("text", "") for e in desc["extra"] if isinstance(e, dict))
-        elif isinstance(desc, str):
-            motd = desc
-
-        players = server_info.get("players", {})
-        version_data = server_info.get("version", {})
-
-        return {
-            "status": "success",
-            "online": True,
-            "latency_ms": latency_ms,
-            "version": version_data.get("name", ""),
-            "motd": motd,
-            "players_online": players.get("online", 0),
-            "players_max": players.get("max", 0),
-            "favicon": server_info.get("favicon", ""),
-        }
-    except Exception as exc:
-        latency_ms = int((time.time() - start_time) * 1000) if start_time else -1
-        is_online = False
+def _server_sync_loop(server_sync):
+    while True:
+        _server_sync_event.wait()
+        _server_sync_event.clear()
         try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            s.settimeout(1.0)
-            s.connect((host, port))
-            s.close()
-            is_online = True
-        except Exception:
-            pass
+            with _config_lock:
+                cfg = get_config_manager().load()
+            journal = Path(get_config_dir()) / "multiplayer-ownership.json"
+            rows = servers.collection(cfg)
+            if not rows and not journal.exists():
+                continue
 
-        return {
-            "status": "success" if is_online else "offline",
-            "online": is_online,
-            "latency_ms": latency_ms if is_online else -1,
-            "version": "Unknown" if is_online else "",
-            "motd": "Online" if is_online else str(exc),
-            "players_online": 0,
-            "players_max": 0,
-            "favicon": "",
-        }
+            def directory_for(installation_id):
+                inst = next((i for i in cfg.get("installations", [])
+                             if i["id"] == installation_id), None)
+                if inst is None:
+                    # An unresolved installation may return after its modpack finishes installing.
+                    raise ValueError("A saved server's installation is unavailable.")
+                global_dir = Path(get_minecraft_dir())
+                mods = _resolve_instance_mods_dir(installation_id, cfg)
+                if mods and Path(mods) != global_dir / "mods":
+                    return Path(mods).parent
+                if inst.get("game_directory"):
+                    return Path(inst["game_directory"]).expanduser()
+                return global_dir
+
+            with _process_lock:
+                busy_directories, unknown_directory = server_sync.active_game_directories()
+                for session in _running_processes.values():
+                    try:
+                        busy_directories.add(directory_for(session["installation_id"]).resolve())
+                    except (ValueError, OSError):
+                        unknown_directory = True
+                errors = [] if unknown_directory else server_sync.reconcile(
+                    journal, rows, directory_for, busy_directories)
+            if unknown_directory or busy_directories:
+                _server_sync_event.wait(10)
+                _server_sync_event.set()
+            if errors:
+                logger.warning("Minecraft multiplayer synchronization: %s", errors)
+                emit_event("multiplayer_sync_warning", {"message": errors[0]})
+        except Exception as exc:
+            logger.exception("Minecraft multiplayer synchronization failed")
+            emit_event("multiplayer_sync_warning", {"message": str(exc)})
 
 
-def handle_system_check_updates(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _directory_path():
+    return get_cache_dir(get_config_dir()) / "server-directory.json"
+
+
+def handle_server_directory(payload):
+    from nlc.net import server_directory
+    cm = get_config_manager()
+    operation = payload.get("operation")
+    if operation in ("enabled", "disabled"):
+        with _config_lock:
+            cfg = cm.load()
+            cfg["server_discovery"] = operation
+            if not cm.save(cfg):
+                raise OSError("Could not save server discovery preferences.")
+        return {"consent": operation}
+    cfg = cm.load()
+    if cfg.get("server_discovery") != "enabled":
+        return {"consent": cfg.get("server_discovery", "")}
+    if operation == "icons":
+        return server_directory.visible_icons(_directory_path(), payload.get("keys"), server_cache())
+    if operation == "details":
+        return server_directory.details(_directory_path(), payload.get("key"), server_cache())
+    rows = server_directory.browse(_directory_path(), refresh=operation == "refresh")
+    return {"rows": rows, "remembered": cfg.get("discovery_installations", {}),
+            "last": cfg.get("last_discovery_installation", "")}
+
+
+def handle_servers(payload):
+    cm = get_config_manager()
+    with _config_lock:
+        cfg = cm.load()
+        result = servers.update(cfg, payload)
+        if payload["operation"] == "save":
+            key = payload.get("custom_icon")
+            if key:
+                directory = Path(get_config_dir()) / "server-icons"
+                directory.mkdir(exist_ok=True)
+                target = directory / (key + ".png")
+                if not target.exists():
+                    shutil.copyfile(server_cache() / target.name, target)
+        if payload["operation"] != "list" and not cm.save(cfg):
+            raise OSError("Could not save server settings.")
+    if payload["operation"] in ("save", "delete", "duplicate"):
+        _schedule_server_sync()
+    return result
+
+
+_background_update = None
+_foreground_transfers = set()
+_last_game_end = 0.0
+
+
+def handle_system_update(payload):
+    global _background_update
+    from nlc.background_update import BackgroundUpdate
+    with _process_lock:
+        if _background_update is None:
+            _background_update = BackgroundUpdate(get_config_dir(),emit_event,
+                lambda:get_config_manager().load(),lambda:bool(_running_processes),
+                lambda:bool(_foreground_transfers),_process_lock)
+            _background_update.until = _last_game_end + 30 if _last_game_end else 0
+    return _background_update.command(payload)
+
+
+def handle_system_check_updates(payload=None):
+    from nlc.background_update import check_release
     from nlc.version import get_version
-    current_version = get_version()
-    repo = "Amne-Dev/NLC"
-    url = f"https://api.github.com/repos/{repo}/releases/latest"
-    req = urllib.request.Request(url, headers={"User-Agent": "NewLauncher/3.0"})
     try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            tag = str(data.get("tag_name", "")).lstrip("v").strip()
-            body = str(data.get("body", "")).strip()
-            assets = data.get("assets", [])
-
-            def parse_ver(v_str):
-                return [int(x) for x in re.findall(r"\d+", v_str)]
-
-            is_newer = False
-            if tag:
-                try:
-                    is_newer = parse_ver(tag) > parse_ver(current_version)
-                except Exception:
-                    is_newer = tag != current_version
-
-            installer_url = ""
-            cdc_url = ""
-            is_linux = sys.platform.startswith("linux")
-
-            for a in assets:
-                name = a.get("name", "").lower()
-                if is_linux:
-                    if name.endswith(".appimage") and "appimagetool" not in name:
-                        installer_url = a.get("browser_download_url", "")
-                else:
-                    if name in ("nlcsetup.exe", "nlcsetup-web.exe", "setup.exe"):
-                        installer_url = a.get("browser_download_url", "")
-                    elif name.endswith(".cdc.json"):
-                        cdc_url = a.get("browser_download_url", "")
-
-            # If no platform-specific direct binary was found, fallback to release tag url
-            default_download = installer_url or (
-                f"https://github.com/{repo}/releases/tag/v{tag}" if tag else f"https://github.com/{repo}/releases/latest"
-            )
-
-            return {
-                "status": "success",
-                "update_available": is_newer,
-                "current_version": current_version,
-                "latest_version": tag or current_version,
-                "release_notes": body,
-                "download_url": default_download,
-                "cdc_url": cdc_url,
-                "platform": "linux" if is_linux else "windows",
-            }
-    except Exception as e:
-        logger.info("System check updates: %s", e)
-        return {
-            "status": "success",
-            "update_available": False,
-            "current_version": current_version,
-            "latest_version": current_version,
-            "release_notes": "Up to date",
-            "download_url": "",
-            "cdc_url": "",
-            "platform": "linux" if sys.platform.startswith("linux") else "windows",
-        }
-
-
-def handle_system_apply_update(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    try:
-        launcher_dir = get_launcher_dir()
-
-        # 1. Linux AppImage self-update flow
-        if sys.platform.startswith("linux"):
-            appimage_target = os.environ.get("APPIMAGE")
-            if not appimage_target or not os.path.isfile(appimage_target):
-                candidates = [
-                    "/opt/new-launcher/NewLauncher.AppImage",
-                    os.path.join(launcher_dir, "NewLauncher.AppImage"),
-                ]
-                appimage_target = next((c for c in candidates if os.path.isfile(c)), None)
-
-            download_url = (payload or {}).get("download_url") or (payload or {}).get("url")
-            if not download_url:
-                # Query releases for the latest AppImage asset URL
-                check_res = handle_system_check_updates()
-                download_url = check_res.get("download_url")
-
-            if appimage_target and download_url and download_url.endswith(".AppImage"):
-                logger.info("Starting Linux AppImage update: %s -> %s", download_url, appimage_target)
-                target_path = Path(appimage_target)
-                target_dir = target_path.parent
-                tmp_new_path = target_dir / f"{target_path.name}.update_tmp"
-
-                emit_event("download_progress", {
-                    "filename": target_path.name,
-                    "title": "Updating Ny-Luna Launcher",
-                    "percentage": 5.0,
-                    "status": "downloading",
-                    "detail": "Downloading updated AppImage binary...",
-                })
-
-                with requests.get(download_url, stream=True, timeout=120) as resp:
-                    resp.raise_for_status()
-                    total_size = int(resp.headers.get("content-length", 0))
-                    downloaded = 0
-                    with open(tmp_new_path, "wb") as f_out:
-                        for chunk in resp.iter_content(chunk_size=1024 * 512):
-                            if chunk:
-                                f_out.write(chunk)
-                                downloaded += len(chunk)
-                                if total_size > 0:
-                                    pct = min(95.0, 5.0 + (downloaded / total_size) * 90.0)
-                                    emit_event("download_progress", {
-                                        "filename": target_path.name,
-                                        "title": "Updating Ny-Luna Launcher",
-                                        "percentage": pct,
-                                        "status": "downloading",
-                                        "detail": f"{downloaded // (1024 * 1024)}MB / {total_size // (1024 * 1024)}MB",
-                                    })
-
-                # Validate downloaded ELF header and make executable
-                if tmp_new_path.stat().st_size < 1024 * 1024:
-                    tmp_new_path.unlink(missing_ok=True)
-                    raise ValueError("Downloaded update payload is suspiciously small or corrupted.")
-
-                os.chmod(tmp_new_path, 0o755)
-
-                # Swap update atomically
-                os.replace(tmp_new_path, target_path)
-                emit_event("download_progress", {
-                    "filename": target_path.name,
-                    "title": "Updating Ny-Luna Launcher",
-                    "percentage": 100.0,
-                    "status": "completed",
-                    "detail": "Update applied successfully. Restarting launcher...",
-                })
-
-                # Relaunch new AppImage in new session
-                subprocess.Popen([str(target_path)], start_new_session=True)
-                return {"status": "success", "message": "AppImage updated and restarted"}
-
-            # If not installed as an AppImage, open download page in browser and guide user to package manager or install script
-            target_url = download_url or "https://github.com/Amne-Dev/NLC/releases/latest"
-            try:
-                import webbrowser
-                webbrowser.open(target_url)
-            except Exception:
-                pass
-            return {
-                "status": "success",
-                "message": "To complete update on Linux, please run:\ncurl -fsSL https://raw.githubusercontent.com/Amne-Dev/NLC/main/packaging/linux/install.sh | bash",
-                "manual_command": "curl -fsSL https://raw.githubusercontent.com/Amne-Dev/NLC/main/packaging/linux/install.sh | bash",
-                "browser": True,
-            }
-
-        # 2. Windows Updater / Setup flow
-        candidates = [
-            os.path.join(launcher_dir, "NLCSetup.exe"),
-            os.path.join(launcher_dir, "NLCUpdater.exe"),
-            os.path.join(launcher_dir, "NLCUpdater"),
-            os.path.join(launcher_dir, "updater.sh"),
-        ]
-        setup_exe = next((c for c in candidates if os.path.isfile(c)), None)
-        if setup_exe:
-            cmd = [setup_exe, "--update", "--target", launcher_dir]
-            popen_kwargs = {"cwd": launcher_dir, "close_fds": True}
-            if sys.platform == "win32":
-                popen_kwargs["creationflags"] = (
-                    getattr(subprocess, "DETACHED_PROCESS", 0)
-                    | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-                    | 0x01000000  # CREATE_BREAKAWAY_FROM_JOB so updater is not killed on launcher exit
-                )
-            else:
-                popen_kwargs["start_new_session"] = True
-            subprocess.Popen(cmd, **popen_kwargs)
-            return {"status": "success", "message": "Updater launched"}
-        else:
-            # Fallback for Windows portable / unpackaged / dev builds: open latest release in default browser
-            check_res = handle_system_check_updates()
-            target_url = (payload or {}).get("download_url") or check_res.get("download_url") or "https://github.com/Amne-Dev/NLC/releases/latest"
-            try:
-                import webbrowser
-                webbrowser.open(target_url)
-                return {"status": "success", "message": f"Opened download page: {target_url}", "browser": True}
-            except Exception as exc:
-                return {"status": "error", "error": f"Failed to open update url: {exc}"}
+        return check_release()
     except Exception as exc:
-        return {"status": "error", "error": str(exc)}
+        return {"status":"error","message":str(exc),"current_version":get_version(),
+                "latest_version":None,"update_available":None}
+
+
+def handle_system_apply_update(payload=None):
+    # Compatibility endpoint for older frontends which cannot perform the restart handshake.
+    import webbrowser
+    from nlc.background_update import RELEASES
+    opened=webbrowser.open(RELEASES+"/latest")
+    return {"status":"success" if opened else "error","browser":bool(opened),
+            "message":"Download the release and install it manually." if opened else "Unable to open the release page.",
+            "manual_command":"Use the official release for your platform."}
+
+
+def handle_compatibility(payload=None):
+    from nlc.core.compatibility import report
+    return report(Path(get_config_dir()))
+
 
 def handle_diagnostics_get_system_info(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     from nlc.core.system_info import get_system_specs, detect_installed_javas, get_total_ram_mb
@@ -6186,36 +6019,6 @@ def handle_instance_duplicate(payload: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def handle_versions_list(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    from nlc.core.versions import get_versions_for_loader
-    payload = payload or {}
-    loader = payload.get("loader") or "Vanilla"
-    include_snapshots = bool(payload.get("include_snapshots", False))
-    data = get_versions_for_loader(loader=loader, include_snapshots=include_snapshots)
-    return {
-        "status": "success",
-        "loader": data["loader"],
-        "releases": data["releases"],
-        "snapshots": data["snapshots"],
-        "latest_release": data.get("latest_release", ""),
-        "latest_snapshot": data.get("latest_snapshot", ""),
-        "versions": data["all"] if include_snapshots else data["releases"],
-        "data": data,
-    }
-
-
-def handle_loaders_list(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    from nlc.core.versions import get_available_loaders, get_modpack_loaders
-    return {
-        "status": "success",
-        "loaders": get_available_loaders(),
-        "modpack_loaders": get_modpack_loaders(),
-        "data": {
-            "loaders": get_available_loaders(),
-            "modpack_loaders": get_modpack_loaders(),
-        },
-    }
-
 
 def handle_modpack_update(payload: Dict[str, Any]) -> Dict[str, Any]:
     pack_id = payload.get("pack_id") or payload.get("id")
@@ -6244,6 +6047,7 @@ def handle_modpack_update(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def handle_modpacks_list(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    repair_modpack_icons()
     packs = _load_modpacks_json()
 
     # Auto-repair pass for previously misnamed or misclassified modpacks
@@ -6946,7 +6750,7 @@ def handle_modpack_install_mod(payload: Dict[str, Any]) -> Dict[str, Any]:
         res = handle_modrinth_install_artifact({
             "project_id": project_id,
             "version_id": payload.get("version_id"),
-            "target_dest": pack_id,
+            "target_id": pack_id,
         })
         return res
     else:
@@ -6954,6 +6758,16 @@ def handle_modpack_install_mod(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 ACTION_HANDLERS = {
+    "launch_servers": handle_servers,
+    **{"friends_" + action: handle_friends for action in (
+        "identity", "link_account", "list", "request", "respond", "remove",
+        "block", "set_privacy", "join", "chat")},
+    "server_population": server_status.population,
+    "server_directory": handle_server_directory,
+    "server_sync": handle_server_sync,
+    "server_test": lambda p: server_status.test(p, server_cache()),
+    "server_cancel": lambda p: server_status.cancel_test(p["token"]),
+    "server_thumbnail": lambda p: {"icon": server_status.thumbnail(p["path"], server_cache())},
     # Launch Lifecycle
     "launch_game": handle_launch_game,
     "launch_game_mock": lambda p: handle_launch_game({**p, "mock": True}),
@@ -6975,7 +6789,7 @@ ACTION_HANDLERS = {
     "skin_sync": handle_gh_skin_sync,
 
     # Discord RPC Status & Screen
-    "get_discord_status": lambda p: _discord_rpc_manager.get_status(),
+    "get_discord_status": discord_status,
     "discord_status": lambda p: _discord_rpc_manager.get_status(),
     "discord_set_screen": handle_discord_set_screen,
     "discord_set_tab": handle_discord_set_screen,
@@ -7013,6 +6827,7 @@ ACTION_HANDLERS = {
     "skin_get_current": handle_skin_get_current,
     "skin_set_custom": handle_skin_set_custom,
     "skin_flush_mojang": handle_skin_flush_mojang,
+    "release_renderer": handle_release_renderer,
     "skin_render_frame": handle_skin_render_frame,
     "skin_set_model": handle_skin_model_set,
     "skin_model_set": handle_skin_model_set,
@@ -7037,15 +6852,12 @@ ACTION_HANDLERS = {
     "addons_get_playtime": handle_addons_get_playtime,
     "addons_reset_playtime": handle_addons_reset_playtime,
     "addons_record_play_session": handle_addons_record_play_session,
-    "addons_get_saved_servers": handle_addons_get_saved_servers,
-    "addons_add_saved_server": handle_addons_add_saved_server,
-    "addons_remove_saved_server": handle_addons_remove_saved_server,
     "addons_list_screenshots": handle_addons_list_screenshots,
     "addons_delete_screenshot": handle_addons_delete_screenshot,
-    "server_ping": handle_server_ping,
-    "ping_server": handle_server_ping,
     "system_check_updates": handle_system_check_updates,
+    "system_update": handle_system_update,
     "system_apply_update": handle_system_apply_update,
+    "diagnostics_compatibility": handle_compatibility,
     "diagnostics_get_system_info": handle_diagnostics_get_system_info,
     "diagnostics_get_logs": handle_diagnostics_get_logs,
     "diagnostics_toggle_logging": handle_diagnostics_toggle_logging,
@@ -7080,22 +6892,34 @@ ACTION_HANDLERS = {
     "loaders_list": handle_loaders_list,
 
     # Heartbeat
+    "restart_available": handle_restart_available,
     "ping": lambda payload: {"status": "success", "data": "pong"},
 }
 
 
 _ASYNC_ACTIONS = {
+    "skin_steal_preview", "diagnostics_compatibility",
+    "server_test", "server_thumbnail", "server_population", "server_directory",
     "modrinth_install_artifact",
     "modpack_import",
     "modpack_install_mod",
-    "system_apply_update",
+    "system_apply_update", "system_update",
 }
 _WORKER_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="AgentWorker")
 
 
 def _execute_async_action(handler, req_id, payload, action):
+    transfer=action in ("modrinth_install_artifact","modpack_import","modpack_install_mod")
     try:
+        if transfer:
+            with _process_lock:
+                if _background_update and _background_update.installing:
+                    raise ValueError("Wait for the launcher update to finish.")
+                _foreground_transfers.add(req_id)
         result = handler(payload)
+        if action == "modrinth_install_artifact" and result.get("status") == "error":
+            send_response(req_id, error={"code": "ERR_INSTALL", "message": result["msg"]})
+            return
         send_response(req_id, result=result, error=None)
     except Exception as exc:
         logger.exception("Error executing async action %s: %s", action, exc)
@@ -7104,6 +6928,10 @@ def _execute_async_action(handler, req_id, payload, action):
             result={"status": "error", "msg": str(exc)},
             error={"code": "ERR_HANDLER", "message": str(exc)}
         )
+    finally:
+        if transfer:
+            with _process_lock:
+                _foreground_transfers.discard(req_id)
 
 
 def main():
@@ -7124,14 +6952,14 @@ def main():
             pass
 
     init_agent_logging()
-    repair_modpack_icons()
-    init_discord_rpc()
     with _stdout_lock:
         sys.stdout.write("Agent process started.\n")
         sys.stdout.flush()
 
     while True:
         try:
+            # Do not pin the previous request or encoded response while idle.
+            request = payload = result = line = None
             line = sys.stdin.readline()
             if not line:
                 break  # EOF on pipe: Slint frontend terminated
@@ -7153,6 +6981,15 @@ def main():
 
             handler = ACTION_HANDLERS.get(action)
             if handler:
+                if action == "skin_steal_preview" and sys.platform == "win32":
+                    # NumPy's native loader can wait on the CRT stdin lock while
+                    # the IPC thread blocks in readline. Load it before dispatch.
+                    try:
+                        from nlc.core import skin_renderer
+                    except (ImportError, OSError):
+                        send_response(req_id, error={"code": "ERR_RENDERER",
+                            "message": "Skin renderer unavailable. Repair the launcher installation."})
+                        continue
                 if action in _ASYNC_ACTIONS:
                     _WORKER_POOL.submit(_execute_async_action, handler, req_id, payload, action)
                 else:
@@ -7197,5 +7034,8 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2]==["--finish-update"]:
+        from nlc.background_update import finish
+        raise SystemExit(finish(sys.argv[2:]))
     _start_parent_watchdog()
     main()

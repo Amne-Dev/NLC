@@ -1,3 +1,5 @@
+import { Skeleton } from "../skeleton.slint";
+import {Social} from "../social.slint";
 import { Theme } from "../theme.slint";
 import { PixelButton, SearchInput, PixelCloseIcon } from "../components.slint";
 import { InstallationChoice, ModpackData } from "modpacks.slint";
@@ -48,6 +50,7 @@ export struct ModrinthVersionData {
 // -----------------------------------------------------------------------------
 component ModrinthCombobox {
     in-out property <string> selected-value: "";
+    in property <[string]> labels;
     in-out property <[string]> options: [];
     in-out property <length> custom-height: 28px;
     in-out property <length> custom-width: 110px;
@@ -61,27 +64,31 @@ component ModrinthCombobox {
         border-width: 1px;
         border-color: (popup.is-open || touch.has-hover) ? Theme.border-focus : Theme.border;
 
-        HorizontalLayout {
-            padding-left: 8px;
-            padding-right: 8px;
-            alignment: space-between;
+        Rectangle {
+            x:8px; width:parent.width - 28px; height:parent.height; clip:true;
+                if root.labels.length == 0: Text {
+                    width:parent.width; height:parent.height;
+                    text: root.selected-value;
+                    color: Theme.text-primary; font-family: Theme.font-family;
+                    font-size: 10px; vertical-alignment:center; overflow:elide;
+                }
+                for id[i] in root.options: Rectangle {
+                    width:parent.width; height:parent.height;
+                    if root.labels.length > i && id == root.selected-value: Text {
+                        width:parent.width; height:parent.height;
+                        text: root.labels[i]; color: Theme.text-primary; font-family: Theme.font-family;
+                        font-size:10px; vertical-alignment:center; overflow:elide;
+                    }
+                }
+        }
 
-            Text {
-                text: root.selected-value;
-                color: #FFFFFF;
-                font-family: Theme.font-family;
-                font-size: 10px;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-
-            Text {
-                text: "▼";
-                font-family: Theme.icon-font-family;
-                font-size: 7px;
-                color: Theme.text-secondary;
-                vertical-alignment: center;
-            }
+        Text {
+            x:parent.width - 17px; height:parent.height;
+            text: "▼";
+            font-family: Theme.icon-font-family;
+            font-size: 7px;
+            color: Theme.text-secondary;
+            vertical-alignment: center;
         }
 
         touch := TouchArea {
@@ -97,7 +104,7 @@ component ModrinthCombobox {
         popup := PopupWindow {
             x: 0px;
             y: root.custom-height + 2px;
-            width: Math.max(box.width, 130px);
+            width: Math.max(box.width, root.labels.length > 0 ? 300px : 130px);
             height: root.options.length > 7 ? 190px : (root.options.length * 27px + 6px);
 
             Rectangle {
@@ -123,7 +130,7 @@ component ModrinthCombobox {
                                 alignment: start;
 
                                 Text {
-                                    text: opt;
+                                    text: root.labels.length > idx ? root.labels[idx] : opt; overflow:elide; min-width:0px;
                                     color: root.selected-value == opt ? Theme.accent : #E0E2EB;
                                     font-family: Theme.font-family;
                                     font-size: 10px;
@@ -141,107 +148,6 @@ component ModrinthCombobox {
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-// -----------------------------------------------------------------------------
-// Component: ModrinthCardSkeleton (Responsive Pixel-Aligned Skeleton Card)
-// -----------------------------------------------------------------------------
-component ModrinthCardSkeleton {
-    height: 94px;
-    horizontal-stretch: 1;
-
-    Rectangle {
-        background: Theme.card-bg;
-        border-width: 1px;
-        border-color: Theme.border;
-
-        HorizontalLayout {
-            padding: 10px;
-            spacing: 12px;
-
-            // Thumbnail skeleton
-            Rectangle {
-                width: 68px;
-                height: 68px;
-                y: (parent.height - self.height) / 2;
-                background: #1A1D26;
-                border-width: 1px;
-                border-color: #262935;
-            }
-
-            // Project Info Details
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: 8px;
-                alignment: center;
-
-                // Title + Subtitle bars
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-
-                    Rectangle {
-                        width: 160px;
-                        height: 14px;
-                        background: #232733;
-                    }
-                    Rectangle {
-                        width: 90px;
-                        height: 12px;
-                        background: #1A1D26;
-                    }
-                }
-
-                // Description skeleton lines (responsive max-width)
-                Rectangle {
-                    horizontal-stretch: 1;
-                    max-width: 440px;
-                    height: 10px;
-                    background: #1A1D26;
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    max-width: 290px;
-                    height: 10px;
-                    background: #161820;
-                }
-
-                // Metadata Badges Row skeleton
-                HorizontalLayout {
-                    spacing: 12px;
-                    alignment: start;
-
-                    Rectangle {
-                        width: 60px;
-                        height: 10px;
-                        background: #1A1D26;
-                    }
-                    Rectangle {
-                        width: 50px;
-                        height: 10px;
-                        background: #1A1D26;
-                    }
-                    Rectangle {
-                        width: 80px;
-                        height: 10px;
-                        background: #1A1D26;
-                    }
-                }
-            }
-
-            // Right action button skeleton
-            VerticalLayout {
-                alignment: center;
-                Rectangle {
-                    width: 108px;
-                    height: 28px;
-                    background: #1E222D;
-                    border-width: 1px;
-                    border-color: #2C303F;
                 }
             }
         }
@@ -550,6 +456,7 @@ component ModrinthCard {
 // Component: ModpackPickerModal (Modal for choosing an installation destination)
 // -----------------------------------------------------------------------------
 component ModpackPickerModal inherits Rectangle {
+    in property <[string]> labels;
     in-out property <bool> is-open: false;
     in-out property <[string]> options: [];
     callback select-destination(string);
@@ -621,8 +528,9 @@ component ModpackPickerModal inherits Rectangle {
                     spacing: 6px;
                     alignment: start;
 
-                    for dest in root.options: Rectangle {
-                        if dest != "None": Rectangle {
+                    for dest[i] in root.options: Rectangle {
+                        height:i < 2 ? 0px : 32px;
+                        if i >= 2: Rectangle {
                             height: 32px;
                             background: dest-touch.has-hover ? #252A36 : #1B1E26;
                             border-width: 1px;
@@ -640,7 +548,7 @@ component ModpackPickerModal inherits Rectangle {
                                 alignment: space-between;
 
                                 Text {
-                                    text: dest;
+                                    text: root.labels[i]; overflow:elide; min-width:0px; horizontal-stretch:1;
                                     color: Theme.text-primary;
                                     font-family: Theme.font-family;
                                     font-size: 11px;
@@ -820,6 +728,7 @@ export component ModrinthScreen {
     in-out property <[ModrinthProjectData]> projects: [];
     in-out property <[InstallationChoice]> installations: [];
     in-out property <[ModpackData]> modpacks: [];
+    in property <[string]> destination-labels;
     in-out property <[string]> destination-options: ["None"];
     in-out property <[string]> available-versions: ["All", "26.3", "26.2", "26.1", "1.21.4", "1.21.3", "1.21.1", "1.20.4", "1.20.1", "1.19.4", "1.18.2", "1.16.5", "1.12.2", "1.8.9"];
     in-out property <[string]> available-loaders: ["All", "fabric", "forge", "neoforge", "quilt"];
@@ -854,6 +763,7 @@ export component ModrinthScreen {
     in-out property <[ModrinthVersionData]> details-versions: [];
     in-out property <[ModrinthGalleryItem]> details-gallery: [];
     in-out property <string> details-active-tab: "overview";
+    in property <string> versions-pending;
     in-out property <bool> details-versions-loaded: false;
     in-out property <string> details-install-status: "idle";
     in-out property <bool> details-has-icon: false;
@@ -924,7 +834,8 @@ export component ModrinthScreen {
                         ModrinthCombobox { 
                             selected-value <=> root.selected-destination;
                             options <=> root.destination-options;
-                            custom-width: 140px;
+                            labels:root.destination-labels;
+                            custom-width: clamp(root.width * 0.31, 150px, 280px);
                             selected(dest) => {
                                 root.selected-destination = dest;
                             }
@@ -987,15 +898,7 @@ export component ModrinthScreen {
                         }
                     }
 
-                    // 6. Status Text / Progress (Only non-searching alerts/toasts)
-                    if root.status-text != "" && !root.is-loading: Text {
-                        text: root.status-text;
-                        color: Theme.accent;
-                        font-family: Theme.font-family;
-                        font-size: 10px;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
+
                 }
             }
 
@@ -1084,26 +987,13 @@ export component ModrinthScreen {
                     if root.projects.length == 0: VerticalLayout {
                         spacing: 8px;
 
-                        if root.is-loading: Rectangle {
-                            height: 170px;
-                            background: Theme.card-bg;
-                            border-width: 1px;
-                            border-color: Theme.border;
-
-                            LoadingSpinner {
-                                frame: root.loading-spinner-frame;
-                                message: "Loading " + (root.current-mode == "modpack" ? "Modpacks" : root.current-mode == "resourcepack" ? "Resource Packs" : root.current-mode == "shader" ? "Shaders" : "Mods") + "...";
-                                sub-message: "Fetching latest releases from Modrinth network";
-                                spinner-size: 64px;
-                            }
+                        if root.is-loading || root.status-text=="search-error": Skeleton {
+                            height:max(100px,root.height - 112px);tile-height:102px;
+                            failed:root.status-text=="search-error";
+                            retry=>{root.search(root.search-query,root.current-mode,root.selected-loader,root.selected-version,root.selected-sort);}
                         }
 
-                        if root.is-loading: ModrinthCardSkeleton {}
-                        if root.is-loading: ModrinthCardSkeleton {}
-                        if root.is-loading: ModrinthCardSkeleton {}
-                        if root.is-loading: ModrinthCardSkeleton {}
-
-                        if !root.is-loading: Rectangle {
+                        if !root.is-loading && root.status-text!="search-error": Rectangle {
                             height: 120px;
                             background: Theme.card-bg;
                             border-width: 1px;
@@ -1642,7 +1532,8 @@ export component ModrinthScreen {
                     }
 
                     // On-Demand Placeholder (when versions not fetched yet)
-                    if root.details-versions.length == 0: Rectangle {
+                    if root.details-versions.length==0 && root.versions-pending!="" && root.versions-pending==root.details-project-id: Skeleton {height:180px;tile-height:60px;}
+                    if root.details-versions.length == 0 && root.versions-pending!=root.details-project-id: Rectangle {
                         height: 180px;
                         background: #14161C;
                         border-width: 1px;
@@ -1750,6 +1641,10 @@ export component ModrinthScreen {
                                     HorizontalLayout {
                                         alignment: end;
 
+                                        if Social.connected && root.details-project-type!="shader": PixelButton {
+                                            text:"Share";custom-height:24px;custom-font-size:10px;
+                                            clicked=>{Social.share("card","https://modrinth.com/"+root.details-project-type+"/"+root.details-project-id+"/version/"+ver.id);}
+                                        }
                                         if ver.install-status == "installed": Rectangle {
                                             height: 24px;
                                             background: #153322;
@@ -1798,6 +1693,7 @@ export component ModrinthScreen {
         if root.destination-modal-open: ModpackPickerModal {
             is-open: root.destination-modal-open;
             options: root.destination-options;
+            labels:root.destination-labels;
             select-destination(chosen) => {
                 root.selected-destination = chosen;
                 root.destination-modal-open = false;

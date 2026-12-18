@@ -616,7 +616,7 @@ nav {
 }
 
 .benchmark-bar-name {
-    width: 85px;
+    width: 116px;
     color: var(--text-sec);
     font-weight: 600;
 }
@@ -640,7 +640,8 @@ nav {
 }
 
 .benchmark-bar-val {
-    width: 45px;
+    width: 75px;
+    font-variant-numeric: tabular-nums;
     text-align: right;
     font-weight: 700;
     color: var(--text-sec);
@@ -648,6 +649,16 @@ nav {
     &.win {
         color: var(--accent);
     }
+}
+
+.benchmark-download {
+    color: var(--accent);
+    margin-top: auto;
+    text-underline-offset: 4px;
+}
+
+.benchmark-card .benchmark-bar-fill {
+    background: var(--accent);
 }
 
 /* Comparison Matrix Table */

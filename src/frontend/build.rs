@@ -1,4 +1,7 @@
+mod sprites;
+
 fn main() {
+    sprites::generate();
     slint_build::compile("ui/main.slint").expect("Failed to compile Slint UI definitions");
 
     let manifest_dir = std::path::PathBuf::from(

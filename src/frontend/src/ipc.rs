@@ -120,6 +120,8 @@ pub struct LaunchGameRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
 }
 
@@ -652,52 +654,6 @@ pub struct SkinSyncRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct SavedServerItem {
-    pub id: String,
-    pub name: String,
-    pub address: String,
-    #[serde(default = "default_mc_port")]
-    pub port: u16,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct ServerPingRequest {
-    pub host: String,
-    #[serde(default = "default_mc_port")]
-    pub port: u16,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timeout: Option<f64>,
-}
-
-fn default_mc_port() -> u16 {
-    25565
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct ServerPingResponse {
-    #[serde(default)]
-    pub status: String,
-    #[serde(default)]
-    pub online: bool,
-    #[serde(default)]
-    pub latency_ms: i64,
-    #[serde(default)]
-    pub version: Option<String>,
-    #[serde(default)]
-    pub first_run_completed: Option<bool>,
-    #[serde(default)]
-    pub modpack_tutorial_completed: Option<bool>,
-    #[serde(default)]
-    pub motd: Option<String>,
-    #[serde(default)]
-    pub players_online: Option<u32>,
-    #[serde(default)]
-    pub players_max: Option<u32>,
-    #[serde(default)]
-    pub favicon: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct PlaytimeStatsResponse {
     #[serde(default)]
     pub total_seconds: u64,
@@ -1146,6 +1102,7 @@ impl AgentClient {
     /// Generic typed remote call with automatic duration scaling for long-running actions
     pub async fn call<T: DeserializeOwned>(&self, action: &str, payload: Value) -> Result<T, IpcError> {
         let timeout_secs = match action {
+            "skin_steal_preview" | "skin_steal" => 45,
             "modrinth_install_artifact" | "modpack_import" | "modpack_install_mod" | "system_apply_update" | "launch_game" => 600,
             _ => 15,
         };
@@ -1634,46 +1591,6 @@ impl AgentClient {
 
     pub async fn sync_skin(&self, req: SkinSyncRequest) -> Result<Value, IpcError> {
         self.call("gh_skin_sync", serde_json::to_value(req)?).await
-    }
-
-    pub async fn ping_server(&self, host: &str, port: u16) -> Result<ServerPingResponse, IpcError> {
-        let payload = serde_json::json!({ "host": host, "port": port });
-        self.call("server_ping", payload).await
-    }
-
-    pub async fn get_saved_servers(&self) -> Result<Vec<SavedServerItem>, IpcError> {
-        let res: Value = self.call("addons_get_saved_servers", Value::Null).await?;
-        if let Some(servers) = res.get("servers") {
-            Ok(serde_json::from_value(servers.clone())?)
-        } else if let Some(data) = res.get("data").and_then(|d| d.get("saved_servers")) {
-            Ok(serde_json::from_value(data.clone())?)
-        } else {
-            Ok(vec![])
-        }
-    }
-
-    pub async fn add_saved_server(&self, name: &str, address: &str, port: u16) -> Result<Vec<SavedServerItem>, IpcError> {
-        let payload = serde_json::json!({ "name": name, "address": address, "port": port });
-        let res: Value = self.call("addons_add_saved_server", payload).await?;
-        if let Some(servers) = res.get("servers") {
-            Ok(serde_json::from_value(servers.clone())?)
-        } else if let Some(data) = res.get("data").and_then(|d| d.get("saved_servers")) {
-            Ok(serde_json::from_value(data.clone())?)
-        } else {
-            Ok(vec![])
-        }
-    }
-
-    pub async fn remove_saved_server(&self, server_id: &str) -> Result<Vec<SavedServerItem>, IpcError> {
-        let payload = serde_json::json!({ "server_id": server_id });
-        let res: Value = self.call("addons_remove_saved_server", payload).await?;
-        if let Some(servers) = res.get("servers") {
-            Ok(serde_json::from_value(servers.clone())?)
-        } else if let Some(data) = res.get("data").and_then(|d| d.get("saved_servers")) {
-            Ok(serde_json::from_value(data.clone())?)
-        } else {
-            Ok(vec![])
-        }
     }
 
     pub async fn get_playtime_stats(&self) -> Result<PlaytimeStatsResponse, IpcError> {

@@ -1,0 +1,163 @@
+import { Skeleton } from "../skeleton.slint";
+import { InstallationData } from "installations.slint";
+import { Theme } from "../theme.slint";
+
+export struct ServerData {
+    id: string,
+    name: string,
+    address: string,
+    installation-id: string,
+    custom-icon: string,
+    server-icon: string,
+    invalid: bool,
+    players:string, server-key:string, directory-key:string, heads:[image], friend-count:int,
+    state: string, progress: float, launch-id: string,
+}
+
+export struct DiscoveryServer {
+    key:string, name:string, address:string, version:string, players:int, online:bool, icon:string, initial:string
+}
+export global Servers {
+    in-out property <string> discovery-consent;
+    in-out property <[DiscoveryServer]> discovery;
+    in-out property <[string]> discovery-versions: ["All versions", "Unknown"];
+    in-out property <string> discovery-query;
+    in-out property <string> discovery-version:"All versions";
+    in-out property <bool> discovery-sort;
+    in-out property <bool> discovery-loading;
+    in-out property <int> discovery-page;
+    in-out property <int> discovery-pages:1;
+    in-out property <string> discovery-choosing;
+    in-out property <string> discovery-launch-name;
+    in-out property <string> discovery-installation;
+    pure callback labels-for([InstallationData]) -> [string];
+    out property <[string]> installation-labels: self.labels-for(self.installations);
+    callback directory(string,string);
+    callback discovery-launch(string,bool);
+    callback filter-directory();
+    callback visible-discovery-icons(int,int);
+    in-out property <int> discovery-revision;
+
+    in-out property <[InstallationData]> installations;
+    in-out property <[ServerData]> rows;
+    in-out property <int> selected: -1;
+    in-out property <string> latest-release;
+    public pure function version(value: string) -> string {
+        return value == "latest-release" ? (self.latest-release == "" ? "Latest release" : self.latest-release) : value;
+    }
+    in-out property <bool> expanded;
+    in-out property <bool> grid: true;
+    in-out property <int> grid-columns: 0;
+    callback refresh-players();
+    changed expanded => {
+        if self.expanded {
+            self.refresh-players();
+            if self.discovery-consent=="enabled" {self.directory("open","");}
+            else if self.discovery-consent=="" {self.discovery-consent="prompt";}
+        } else {
+            self.discovery-choosing="";
+        }
+    }
+    callback save-view(string, int);
+    in-out property <bool> busy;
+    in-out property <bool> adding-installation;
+    in-out property <int> step;
+    in-out property <string> edit-id;
+    in-out property <string> name;
+    in-out property <string> address;
+    in-out property <string> installation-id;
+    in-out property <string> custom-icon;
+    in-out property <string> server-icon;
+    in-out property <string> status;
+    in-out property <string> error;
+    in-out property <string> token;
+    in-out property <bool> testing;
+    in-out property <bool> picking;
+    in-out property <bool> valid;
+    in-out property <int> revision;
+    pure callback lookup([InstallationData], string) -> int;
+    pure callback cached(string) -> image;
+    callback request-icon(string);
+    callback operation(string, string);
+    callback check(bool);
+    callback cancel-test();
+    callback pick();
+    callback launch(string);
+
+    public function close() {
+        self.cancel-test();
+        self.step = 0;
+        self.adding-installation = false;
+        self.picking = false;
+        self.error = "";
+    }
+
+    public function open(index: int) {
+        self.close();
+        if index < 0 {
+            self.edit-id = "";
+            self.name = "";
+            self.address = "";
+            self.installation-id = "";
+            self.custom-icon = "";
+            self.server-icon = "";
+            self.status = "";
+            self.valid = false;
+            self.step = 1;
+            return;
+        }
+        let row = self.rows[index];
+        self.edit-id = row.id;
+        self.name = row.name;
+        self.address = row.address;
+        self.installation-id = row.installation-id;
+        self.custom-icon = row.custom-icon;
+        self.server-icon = row.server-icon;
+        self.status = "";
+        self.valid = !row.invalid;
+        self.step = 1;
+    }
+}
+
+export component ServerIcon inherits Image {
+    in property <string> custom;
+    in property <string> remote;
+    in property <string> fallback-label;
+    private property <image> empty-image;
+    private property <string> key: custom != "" ? custom : remote;
+    private property <int> revision: Servers.revision;
+    private property <image> loaded;
+    private property <bool> awaiting;
+    Timer {interval:3500ms;running:root.awaiting;triggered=>{root.awaiting=false;}}
+    if root.awaiting && root.loaded.width==0: Skeleton {gallery:true;tile-height:max(1px,parent.height);mask:true;}
+
+    source: loaded.width > 0 ? loaded : fallback-label=="" ? @image-url("../../../../icons/2x/grass_block_side.png") : empty-image;
+    if fallback-label!="" && loaded.width==0: Rectangle {
+        background:Theme.accent-subtle;
+        Text {
+            text:root.fallback-label;color:Theme.accent;font-family:Theme.font-family;
+            font-size:14px;font-weight:700;horizontal-alignment:center;vertical-alignment:center;
+        }
+    }
+    image-rendering: pixelated;
+    image-fit: contain;
+    function refresh() {
+        self.loaded = Servers.cached(self.key);
+        self.awaiting = self.key!="" && self.loaded.width==0;
+        if self.key != "" && self.loaded.width == 0 { Servers.request-icon(self.key); }
+    }
+    init => { self.refresh(); }
+    changed key => { self.refresh(); }
+    changed revision => {
+        if self.loaded.width == 0 { self.loaded = Servers.cached(self.key); }
+    }
+}
+
+export component Label inherits Text {
+    font-family: Theme.font-family;
+    font-size: 12px;
+    color: Theme.text-primary;
+    vertical-alignment: center;
+    overflow: elide;
+    min-width: 0px;
+}

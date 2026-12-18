@@ -26,7 +26,7 @@ Ny-Luna keeps the familiar parts of Minecraft launcher setup while making it eas
 ## See It In Action
 
 <p align="center">
-    <img src="preview.png" alt="Ny-Luna play screen" width="820">
+    <img src="web/preview.png" alt="Ny-Luna play screen" width="820">
 </p>
 
 <p align="center">
@@ -58,15 +58,17 @@ Ny-Luna keeps the familiar parts of Minecraft launcher setup while making it eas
 
 ### Linux
 
-#### Option 1: Quick Install (Debian, Ubuntu, Arch, Manjaro, Pop!_OS)
+For clipboard support, install `xclip` on X11 or `wl-clipboard` on Wayland. On Hyprland, configure a desktop portal with file chooser support.
+
+#### Option 1: Quick Install (Debian, Ubuntu, Arch, Manjaro, Fedora, Pop!_OS)
 Run this single command in your terminal to automatically install prerequisites (FUSE runtime, desktop icons), download the latest AppImage to `/opt/new-launcher`, configure application menu shortcuts, and enable the `nlc` (or `newlauncher`) terminal command:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Amne-Dev/NLC/main/packaging/linux/install.sh | bash
 ```
 
-#### Option 2: Arch Linux (AUR / PKGBUILD)
-To build and install the native Slint UI package directly on Arch Linux:
+#### Option 2: Arch Linux (PKGBUILD)
+The package recipe downloads the matching release tag. Once that tag is available, build as a regular user on Arch Linux.
 
 ```bash
 cd packaging/linux
@@ -84,6 +86,7 @@ chmod +x NewLauncher-*.AppImage
 ```
 
 > [!NOTE]
+> Without FUSE, try `APPIMAGE_EXTRACT_AND_RUN=1 ./NewLauncher-*.AppImage`.
 > On Ubuntu 22.04+ or Debian 12+, ensure FUSE 2 is installed if your system does not already provide it:
 > `sudo apt install libfuse2` (or `libfuse2t64` on Ubuntu 24.04+). On Arch: `sudo pacman -S fuse2`.
 

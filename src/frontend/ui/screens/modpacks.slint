@@ -1014,7 +1014,7 @@ export component ModpacksScreen {
                         alignment: end;
 
                         PixelButton {
-                            text: "[?] Guide";
+                            text: "Guide";
                             custom-font-size: 11px;
                             clicked => {
                                 root.tutorial-open = true;
@@ -1048,7 +1048,7 @@ export component ModpacksScreen {
                     alignment: start;
 
                     PixelButton {
-                        text: "[?] Guide";
+                        text: "Guide";
                         custom-font-size: 11px;
                         clicked => {
                             root.tutorial-open = true;
@@ -2237,11 +2237,10 @@ export component ModpacksScreen {
                 root.create-modpack();
                 root.loader-changed(root.create-loader);
             }
-            search-clicked => {
-                // Keep tutorial open so step advances to 3
-            }
-            action-clicked => {
+            import-now => {
                 root.tutorial-open = false;
+                root.import-modal-open = true;
+                root.import-curseforge();
             }
         }
         // ========================================================

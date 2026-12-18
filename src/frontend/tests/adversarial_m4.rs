@@ -7,7 +7,7 @@ mod ipc;
 
 use ipc::{
     AgentClient, IpcError, ListThirdPartyAddonsResponse, RunThirdPartyAddonActionResponse,
-    SavedServerItem, ThirdPartyAddonItem,
+    ThirdPartyAddonItem,
 };
 use serde_json::json;
 use std::path::PathBuf;
@@ -721,62 +721,4 @@ def handle_action(action_id, inputs, context):
     // 8. Cleanup temporary addon directories
     let _ = std::fs::remove_dir_all(&test_addon_dir);
     let _ = std::fs::remove_dir_all(&test_addon_dir2);
-}
-
-
-
-// =============================================================================
-// 8. Server Quick Join Modal & Saved Servers Tests
-// =============================================================================
-
-#[test]
-fn test_server_quick_join_modal_sharp_corners_and_properties() {
-    let addons_slint_path = get_frontend_dir().join("ui/screens/addons.slint");
-    let content = std::fs::read_to_string(&addons_slint_path).expect("read addons.slint");
-
-    assert!(content.contains("component ServerQuickJoinModal inherits Rectangle"));
-    assert!(content.contains("in-out property <[SavedServerData]> servers: [];"));
-    assert!(content.contains("callback add-server(string, string, string)"));
-    assert!(content.contains("callback delete-server(string)"));
-    assert!(content.contains("callback join-server(string, int)"));
-    assert!(content.contains("callback ping-all()"));
-
-    let main_slint_path = get_frontend_dir().join("ui/main.slint");
-    let main_content = std::fs::read_to_string(&main_slint_path).expect("read main.slint");
-    assert!(main_content.contains("in-out property <bool> server-manager-open: false;"));
-    assert!(main_content.contains("in-out property <[SavedServerData]> saved-servers"));
-}
-
-#[tokio::test]
-async fn test_saved_servers_ipc_lifecycle() {
-    let root = get_project_root();
-    let client = AgentClient::spawn(root)
-        .await
-        .expect("AgentClient spawn failed");
-
-    assert!(client.ping().await, "Initial agent ping failed");
-
-    let initial_servers: Vec<SavedServerItem> = client.get_saved_servers().await.expect("get_saved_servers failed");
-    let initial_count = initial_servers.len();
-
-    let unique_name = format!("Test Server {}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
-    let added_servers = client
-        .add_saved_server(&unique_name, "mc.hypixel.net", 25565)
-        .await
-        .expect("add_saved_server failed");
-
-    assert_eq!(added_servers.len(), initial_count + 1);
-    let newly_added = added_servers.iter().find(|s| s.name == unique_name).expect("Added server not in list");
-    assert_eq!(newly_added.address, "mc.hypixel.net");
-    assert_eq!(newly_added.port, 25565);
-    assert!(!newly_added.id.is_empty());
-    let target_id = newly_added.id.clone();
-
-    let after_removal = client
-        .remove_saved_server(&target_id)
-        .await
-        .expect("remove_saved_server failed");
-
-    assert_eq!(after_removal.len(), initial_count);
-    assert!(after_removal.iter().all(|s| s.id != target_id));
 }

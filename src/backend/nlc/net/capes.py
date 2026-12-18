@@ -2,7 +2,6 @@ import os
 import logging
 from pathlib import Path
 from typing import List, Dict, Any, Optional
-import requests
 
 from nlc.storage.paths import get_launcher_data_dir
 
@@ -20,6 +19,7 @@ def get_capes_cache_dir() -> Path:
 
 
 def fetch_account_capes(access_token: str) -> List[Dict[str, Any]]:
+    import requests
     if not access_token:
         return []
 
@@ -43,6 +43,7 @@ def fetch_account_capes(access_token: str) -> List[Dict[str, Any]]:
 
 
 def download_and_cache_cape(url: str, alias: str, force: bool = False) -> Optional[str]:
+    import requests
     if not url:
         return None
 
@@ -71,6 +72,7 @@ def download_and_cache_cape(url: str, alias: str, force: bool = False) -> Option
 
 
 def set_active_mojang_cape(access_token: str, cape_id: str) -> bool:
+    import requests
     if not access_token or not cape_id:
         return False
 
@@ -94,6 +96,7 @@ def set_active_mojang_cape(access_token: str, cape_id: str) -> bool:
 
 
 def clear_active_mojang_cape(access_token: str) -> bool:
+    import requests
     if not access_token:
         return False
 
@@ -115,6 +118,7 @@ def clear_active_mojang_cape(access_token: str) -> bool:
 
 
 def upload_mojang_skin(access_token: str, skin_path: str, model: str = "classic") -> bool:
+    import requests
     if not access_token or not skin_path or not os.path.isfile(skin_path):
         logger.warning("upload_mojang_skin called with missing credentials or invalid skin file: %s", skin_path)
         return False

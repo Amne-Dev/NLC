@@ -1,3 +1,4 @@
+import { Skeleton } from "../skeleton.slint";
 import { Theme } from "../theme.slint";
 import { PixelButton, SearchInput, PixelCheckbox, ExpandableCardIconButton, RamSlider } from "../components.slint";
 
@@ -494,6 +495,9 @@ export component InstallationsScreen {
     // Callbacks
     callback launch(string);
     callback open-folder(string);
+    in property <bool> create-for-server;
+    callback return-to-server();
+    init => { if root.create-for-server { root.open-editor-for-new(); } }
     callback new-installation();
     callback edit-installation(string);
     callback duplicate-installation(string);
@@ -585,7 +589,7 @@ export component InstallationsScreen {
             ram-mb: root.editor-ram-mb,
         };
         root.save-installation(saved_item);
-        root.view-mode = "browse";
+        if root.create-for-server { root.return-to-server(); } else { root.view-mode = "browse"; }
     }
 
     Rectangle {
@@ -753,7 +757,7 @@ export component InstallationsScreen {
                     }
 
                     back-touch := TouchArea {
-                        clicked => { root.view-mode = "browse"; }
+                        clicked => { if root.create-for-server { root.return-to-server(); } else { root.view-mode = "browse"; } }
                     }
                 }
 
@@ -1026,7 +1030,10 @@ export component InstallationsScreen {
                                     }
                                 }
 
-                                Text {
+                                if root.version-fetch-status.starts-with("Fetching "): Skeleton {
+                                    height:36px;tile-height:36px;messages:true;
+                                }
+                                if !root.version-fetch-status.starts-with("Fetching "): Text {
                                     text: root.version-fetch-status;
                                     color: #9BA1B0;
                                     font-family: Theme.font-family;
@@ -1408,7 +1415,7 @@ export component InstallationsScreen {
                                 PixelButton {
                                     text: "Cancel";
                                     custom-font-size: 11px;
-                                    clicked => { root.view-mode = "browse"; }
+                                    clicked => { if root.create-for-server { root.return-to-server(); } else { root.view-mode = "browse"; } }
                                 }
 
                                 PixelButton {

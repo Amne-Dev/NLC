@@ -1,22 +1,13 @@
 pkgname=new-launcher
-pkgver=4.1.0
+pkgver=4.2.0
 pkgrel=1
 pkgdesc='Ny-Luna Core: High-performance Minecraft Java launcher with Slint UI and modular core'
 arch=('x86_64')
 url='https://github.com/Amne-Dev/NLC'
 license=('BSD-3-Clause')
-depends=(
-  'fontconfig'
-  'python'
-  'python-requests'
-  'python-pillow'
-  'python-cryptography'
-  'xdg-utils'
-)
-makedepends=(
-  'cargo'
-  'rust'
-)
+depends=(fontconfig libx11 libxkbcommon wayland libgl xdg-utils ca-certificates zenity)
+optdepends=('xdg-desktop-portal-hyprland: Hyprland integration' 'xdg-desktop-portal-gtk: file chooser on Hyprland' 'wl-clipboard: Wayland clipboard' 'xclip: X11 clipboard' 'gnome-keyring: Secret Service provider' 'java-runtime: Minecraft')
+makedepends=(rust python python-pip sqlcipher pkgconf)
 source=("${pkgname}-${pkgver}.tar.gz::https://github.com/Amne-Dev/NLC/archive/refs/tags/v${pkgver}.tar.gz")
 sha256sums=('SKIP')
 
@@ -32,28 +23,22 @@ _get_srcdir() {
 
 build() {
   cd "$(_get_srcdir)"
-  cargo build --release --manifest-path src/frontend/Cargo.toml
+  cargo build --release --locked --manifest-path src/frontend/Cargo.toml
+  python -m venv .venv
+  .venv/bin/python -m pip install -r requirements.txt pyinstaller
+  .venv/bin/python -m PyInstaller --noconfirm --clean src/backend/agent.spec
 }
 
 package() {
   local appdir="${pkgdir}/usr/lib/${pkgname}"
-
   cd "$(_get_srcdir)"
-
-  install -d "${appdir}"
-  cp -a \
-    main.py \
-    VERSION \
-    icons \
-    wallpapers \
-    assets \
-    logo.png \
-    src \
-    "${appdir}/"
-
-  # Install compiled native Slint UI (primary: nlc, legacy alias: newlauncher)
-  install -Dm755 src/frontend/target/release/nlc-ui "${pkgdir}/usr/bin/nlc"
-  ln -sf nlc "${pkgdir}/usr/bin/newlauncher"
+  install -d "$appdir" "$pkgdir/usr/bin"
+  cp -a VERSION icons wallpapers assets skins logo.png "$appdir/"
+  install -Dm755 dist/nlc-agent/agent "$appdir/agent"
+  cp -a dist/nlc-agent/_nlc_runtime "$appdir/"
+  install -Dm755 src/frontend/target/release/nlc-ui "$appdir/nlc"
+  ln -s ../lib/new-launcher/nlc "$pkgdir/usr/bin/nlc"
+  ln -s nlc "$pkgdir/usr/bin/newlauncher"
 
   # Install desktop entries
   install -Dm644 packaging/linux/NewLauncher.desktop \

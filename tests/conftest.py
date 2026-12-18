@@ -4,10 +4,12 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 backend_dir = REPO_ROOT / "src" / "backend"
-if str(backend_dir) not in sys.path:
-    sys.path.insert(0, str(backend_dir))
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+# Import the backend module before the top-level agent.py command shim.
+if str(backend_dir) in sys.path:
+    sys.path.remove(str(backend_dir))
+sys.path.insert(0, str(backend_dir))
 
 
 @pytest.fixture(autouse=True)

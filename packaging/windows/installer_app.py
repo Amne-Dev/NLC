@@ -31,7 +31,7 @@ from nlc.core.updater import apply_patch
 
 
 APP_NAME = "Ny-Luna Core"
-APP_VERSION = "4.1.0"
+APP_VERSION = "4.2.0"
 APP_PUBLISHER = "@amne-dev on github"
 APP_EXE = "NyLuna.exe"
 LEGACY_EXE = "NewLauncher.exe"
@@ -595,7 +595,7 @@ def run_uninstall(target_dir: str, quiet: bool = False, remove_data: Optional[bo
         except Exception:
             pass
 
-    for folder_name in ["icons", "wallpapers", "skins", "assets", "payload", "updates"]:
+    for folder_name in ["icons", "wallpapers", "skins", "assets", "payload", "updates", "_nlc_runtime"]:
         try:
             fp = os.path.join(target_dir, folder_name)
             if os.path.isdir(fp):
@@ -643,7 +643,7 @@ def run_uninstall(target_dir: str, quiet: bool = False, remove_data: Optional[bo
 
 def install_payload_directories(target_dir: str, log_fn: Optional[Callable[[str], None]] = None) -> None:
     """Copies asset/skin/wallpaper/icon payload directories and seeds user wardrobe skins."""
-    for d_name in ["assets", "skins", "wallpapers", "icons"]:
+    for d_name in ["_nlc_runtime", "assets", "skins", "wallpapers", "icons"]:
         src_d = resolve_payload_file(d_name)
         if src_d and os.path.isdir(src_d):
             dst_d = os.path.join(target_dir, d_name)
@@ -652,6 +652,8 @@ def install_payload_directories(target_dir: str, log_fn: Optional[Callable[[str]
             try:
                 shutil.copytree(src_d, dst_d, dirs_exist_ok=True)
             except Exception as e:
+                if d_name == "_nlc_runtime":
+                    raise
                 if log_fn:
                     log_fn(f"Warning copying {d_name}: {e}")
 
@@ -757,6 +759,10 @@ def download_web_payload(
 
     # Assets bundle download and extraction (Option A: UI assets, icons, skins, thumbnails, default wallpapers)
     assets_info = manifest.get("assets")
+    if manifest.get("runtime_required") and (
+        not isinstance(assets_info, dict) or not assets_info.get("sha256")
+    ):
+        raise ValueError("Missing required launcher runtime archive.")
     if assets_info and isinstance(assets_info, dict):
         assets_url = assets_info.get("download_url") or f"{base_url}/assets.zip"
         expected_sha = assets_info.get("sha256", "").strip().lower()
@@ -810,11 +816,18 @@ def download_web_payload(
             if log_fn:
                 log_fn("Extracting launcher assets...")
             with zipfile.ZipFile(tmp_zip, "r") as zf:
+                if manifest.get("runtime_required") and not any(
+                    name.startswith("_nlc_runtime/python") and name.endswith(".dll")
+                    for name in zf.namelist()
+                ):
+                    raise ValueError("Missing launcher runtime.")
                 zf.extractall(target_dir)
 
             if log_fn:
                 log_fn("Extracted launcher assets successfully.")
         except Exception as e:
+            if manifest.get("runtime_required"):
+                raise
             if log_fn:
                 log_fn(f"Warning: Failed to fetch/extract assets bundle: {e}")
         finally:

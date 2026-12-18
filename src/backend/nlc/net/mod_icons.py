@@ -13,7 +13,8 @@ from PIL import Image
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_CACHE_DIR = os.path.expanduser("~/.nlc/cache/mod_icons")
+from nlc.storage.paths import get_cache_dir
+_DEFAULT_CACHE_DIR = str(get_cache_dir() / "mod_icons")
 _ICON_EXTRACT_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="ModIconExtract")
 
 

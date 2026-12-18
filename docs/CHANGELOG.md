@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## [4.2.0] - 2026-12-18
+
+### Added
+
+- Launch directly into a saved server or keep the classic Play screen. Choose a list or grid, adjust the column count, and see the installation, player count and friends you can join on each card.
+- Browse an optional server directory refreshed once a day. Launch a server immediately or bookmark it. Hold Alt while launching to choose a different installation.
+- Create a Friends ID, link Microsoft or Ely.by accounts, and manage availability and custom status from the sidebar. Server sharing starts off and supports per-server exceptions.
+- Send encrypted messages, compressed screenshots and Modrinth links. Chat history stays on your device. The service temporarily queues undelivered messages.
+- Choose Quality or Performance during setup. Loading placeholders and on-demand image rendering keep large collections responsive.
+
+### Changed
+
+- The server browser replaces the Quick Join addon. Saved servers also appear in Minecraft's multiplayer list. Download progress follows the edge of the server card.
+- Track signed, resumable updates in Settings > Updates. Downloads pause while playing and resume 30 seconds after the last game closes. Enter a download limit in KB/s or leave it unlimited.
+- Click the Messages header to minimize it, paste screenshots with Ctrl+V and zoom with Ctrl+scroll. Temporary notifications appear at the top right. Do Not Disturb keeps social notifications in the inbox.
+- Updated onboarding and the modpack guide. Moved the GitHub link to Settings > Updates.
+
+### Fixed
+
+- Preserve GUI scale across restarts and window dimensions after game sessions.
+- Distinguish installations with identical names when choosing a Modrinth destination. Server installation choices also show Minecraft versions.
+- Keep server cards visible while scrolling and close the browser by scrolling up past the top.
+- Improved skin URL handling on Linux and desktop integration on X11 and Wayland, including Hyprland.
+
 ## [4.1.0] - 2026-11-20
 
 ### Added

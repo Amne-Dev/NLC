@@ -1,10 +1,20 @@
 #![windows_subsystem = "windows"]
 
+mod window_preferences;
+
 slint::include_modules!();
 include!(concat!(env!("OUT_DIR"), "/tray.rs"));
 
 mod ipc;
+mod servers;
+mod notices;
+mod friends;
+mod updates;
+mod social;
+use notices::push_toast;
 mod animations;
+mod performance;
+mod gallery;
 mod paths;
 mod dialogs;
 mod uninstall;
@@ -15,19 +25,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub fn load_image_safely(path: &std::path::Path) -> Option<slint::Image> {
-    if !path.exists() {
-        return None;
-    }
-    let bytes = std::fs::read(path).ok()?;
-    let dyn_img = image::load_from_memory(&bytes).ok()?;
-    let rgba = dyn_img.to_rgba8();
-    let (width, height) = rgba.dimensions();
-    if width == 0 || height == 0 {
-        return None;
-    }
-    let mut buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(width, height);
-    buffer.make_mut_bytes().copy_from_slice(rgba.as_raw());
-    Some(slint::Image::from_rgba8(buffer))
+    performance::image(path, 0)
+
 }
 
 fn get_icon_search_roots(project_root: &std::path::Path) -> Vec<std::path::PathBuf> {
@@ -111,11 +110,11 @@ fn resolve_icon_path(icon_name: &str, project_root: &std::path::Path) -> std::pa
     if mp_icon.exists() {
         return mp_icon;
     }
-    let cache_icon = nlc_base.join("cache").join("icons").join(name);
+    let cache_icon = paths::get_cache_dir().join("icons").join(name);
     if cache_icon.exists() {
         return cache_icon;
     }
-    let cache_icon_png = nlc_base.join("cache").join("icons").join(format!("{}.png", name));
+    let cache_icon_png = paths::get_cache_dir().join("icons").join(format!("{}.png", name));
     if cache_icon_png.exists() {
         return cache_icon_png;
     }
@@ -164,7 +163,7 @@ fn map_installation(item: &ipc::InstallationItem, root_dir: &std::path::Path) ->
     }
     let icon_raw = item.icon.as_deref().unwrap_or("grass_block_side.png");
     let icon_path = resolved_path.clone().unwrap_or_else(|| resolve_icon_path(icon_raw, root_dir));
-    let img = load_image_safely(&icon_path).unwrap_or_default();
+    let img = performance::image(&icon_path,96).unwrap_or_default();
     let is_snap = item.r#type.as_deref() == Some("snapshot")
         || item.version.to_lowercase().contains("snapshot")
         || item.version.contains("w");
@@ -252,6 +251,7 @@ async fn refresh_locker_capes(agent: &ipc::AgentClient, win_weak: slint::Weak<Ma
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(w) = win_weak.upgrade() {
             w.set_locker_has_active_cape(any_equipped);
+            if performance::locker_released(&w) {return;}
             let slint_capes: Vec<CapeData> = items
                 .into_iter()
                 .map(|it| {
@@ -262,7 +262,7 @@ async fn refresh_locker_capes(agent: &ipc::AgentClient, win_weak: slint::Weak<Ma
                     };
 
                     let (has_prev, img) = if !preview_path.is_empty() && std::path::Path::new(preview_path).exists() {
-                        (true, load_image_safely(std::path::Path::new(preview_path)).unwrap_or_default())
+                        (true, performance::image(std::path::Path::new(preview_path),192).unwrap_or_default())
                     } else {
                         (false, slint::Image::default())
                     };
@@ -303,7 +303,20 @@ struct LocalWallpaperItem {
 }
 
 async fn refresh_locker_presets(agent: &ipc::AgentClient, win_weak: slint::Weak<MainWindow>) {
+    let pending = win_weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(w) = pending.upgrade() { w.set_loading_presets(true); }
+    });
     let res: Result<serde_json::Value, _> = agent.call("skin_presets_list", serde_json::json!({})).await;
+    if res.is_err() {
+        let _ = win_weak.upgrade_in_event_loop(|w| {
+            w.set_loading_presets(false);
+            if w.get_current_tab()=="Locker" {
+                push_toast(&w,"skin-presets","Locker","Could not refresh skin presets.","failed");
+            }
+        });
+        return;
+    }
     let mut items: Vec<LocalPresetItem> = Vec::new();
     if let Ok(data) = res {
         if let Some(arr) = data.get("presets").and_then(|v| v.as_array()) {
@@ -328,9 +341,11 @@ async fn refresh_locker_presets(agent: &ipc::AgentClient, win_weak: slint::Weak<
 
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(w) = win_weak.upgrade() {
+            w.set_loading_presets(false);
+            if performance::locker_released(&w) {return;}
             let presets: Vec<SkinPresetData> = items.into_iter().map(|it| {
                 let (has_thumb, thumb_img) = if !it.thumb_path.is_empty() && std::path::Path::new(&it.thumb_path).exists() {
-                    (true, load_image_safely(std::path::Path::new(&it.thumb_path)).unwrap_or_default())
+                    (true, performance::image(std::path::Path::new(&it.thumb_path),192).unwrap_or_default())
                 } else {
                     (false, slint::Image::default())
                 };
@@ -382,6 +397,7 @@ async fn refresh_wallpapers_roster(agent: &ipc::AgentClient, win_weak: slint::We
     let win_for_eq = win_weak.clone();
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(w) = win_weak.upgrade() {
+            if performance::locker_released(&w) {return;}
             let slint_wallpapers: Vec<WallpaperData> = items.into_iter().map(|it| {
                 let preview_file = if !it.thumb_path.is_empty() && std::path::Path::new(&it.thumb_path).exists() {
                     &it.thumb_path
@@ -389,7 +405,7 @@ async fn refresh_wallpapers_roster(agent: &ipc::AgentClient, win_weak: slint::We
                     &it.path
                 };
                 let (has_prev, img) = if !preview_file.is_empty() && std::path::Path::new(preview_file).exists() {
-                    (true, load_image_safely(std::path::Path::new(preview_file)).unwrap_or_default())
+                    (true, performance::image(std::path::Path::new(preview_file),192).unwrap_or_default())
                 } else {
                     (false, slint::Image::default())
                 };
@@ -412,6 +428,7 @@ async fn refresh_wallpapers_roster(agent: &ipc::AgentClient, win_weak: slint::We
     if let Some(eq_p) = equipped_path {
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(w) = win_for_eq.upgrade() {
+                if w.get_suspended_ui() {return;}
                 let p = std::path::Path::new(&eq_p);
                 if p.exists() {
                     if let Some(full_img) = load_image_safely(p) {
@@ -442,6 +459,10 @@ struct LocalScreenshotItem {
 }
 
 async fn refresh_screenshots_gallery(agent: Option<&ipc::AgentClient>, root_dir: &std::path::Path, win_weak: slint::Weak<MainWindow>) {
+    let pending = win_weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(w) = pending.upgrade() { w.set_loading_gallery(true); }
+    });
     let mut items: Vec<LocalScreenshotItem> = Vec::new();
 
     if let Some(ag) = agent {
@@ -523,9 +544,12 @@ async fn refresh_screenshots_gallery(agent: Option<&ipc::AgentClient>, root_dir:
 
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(w) = win_weak.upgrade() {
+            w.set_loading_gallery(false);
+            if w.get_current_tab()!="Screenshots" {return;}
             let cards: Vec<ScreenshotCardData> = items.into_iter().map(|it| {
-                let preview = load_image_safely(std::path::Path::new(&it.path)).unwrap_or_default();
+                let preview = Default::default();
                 ScreenshotCardData {
+                    resolved:false,
                     id: it.id.into(),
                     name: it.name.into(),
                     date: it.date.into(),
@@ -533,42 +557,55 @@ async fn refresh_screenshots_gallery(agent: Option<&ipc::AgentClient>, root_dir:
                     preview,
                 }
             }).collect();
+            let previous = w.get_screenshots();
+            let mut cards = cards;
+            for (old, new) in previous.iter().zip(&mut cards) {
+                if old.path == new.path && old.date == new.date && old.resolved {
+                    new.preview = old.preview;
+                    new.resolved = true;
+                }
+            }
+            w.set_gallery_revision(w.get_gallery_revision().wrapping_add(1));
             w.set_screenshots(std::rc::Rc::new(slint::VecModel::from(cards)).into());
         }
     });
 }
 
-fn sync_modrinth_destinations(w: &MainWindow, modpacks: &[ModpackData]) {
-    let mut dests: Vec<slint::SharedString> = vec!["None".into(), "Global (.minecraft)".into()];
-    if !modpacks.is_empty() {
-        for mp in modpacks {
-            if !mp.name.is_empty() && !dests.iter().any(|d| d.as_str() == mp.name.as_str()) {
-                dests.push(mp.name.clone());
-            }
+fn sync_modrinth_destinations(w: &MainWindow, modpacks: Option<&[ModpackData]>) {
+    let current = w.get_modrinth_selected_destination();
+    let loaded;
+    let packs = match modpacks {
+        Some(rows) => rows,
+        None => {
+            loaded = w.get_modpacks().iter().collect::<Vec<_>>();
+            &loaded
         }
-    } else {
-        let packs = w.get_modpacks();
-        for i in 0..packs.row_count() {
-            if let Some(mp) = packs.row_data(i) {
-                if !mp.name.is_empty() && !dests.iter().any(|d| d.as_str() == mp.name.as_str()) {
-                    dests.push(mp.name.clone());
-                }
-            }
+    };
+    let mut ids: Vec<slint::SharedString> = vec!["None".into(), "Global (.minecraft)".into()];
+    let mut labels = ids.clone();
+    let mut push = |id: slint::SharedString, label: String| {
+        if id.is_empty() || ids.contains(&id) { return; }
+        let mut caption = label.clone();
+        let mut n = 1;
+        while labels.iter().any(|l| l.as_str() == caption.as_str()) {
+            n += 1;
+            caption = format!("{label} ({n})");
+        }
+        ids.push(id);
+        labels.push(caption.into());
+    };
+    for pack in packs {
+        push(pack.id.clone(), format!("{} / {} (pack)", pack.name, pack.version));
+    }
+    for item in w.get_installations().iter() {
+        if item.is_modded || (!item.loader.is_empty() && !item.loader.eq_ignore_ascii_case("vanilla")) {
+            if packs.iter().any(|p| p.linked_inst_id == item.id) { continue; }
+            push(item.id, format!("{} / {} {}", item.name, item.version, item.loader));
         }
     }
-
-    let installs = w.get_installations();
-    for i in 0..installs.row_count() {
-        if let Some(inst) = installs.row_data(i) {
-            let loader_lower = inst.loader.to_lowercase();
-            let is_modded = inst.is_modded
-                || (!inst.loader.is_empty() && loader_lower != "vanilla");
-            if is_modded && !inst.name.is_empty() && !dests.iter().any(|d| d.as_str() == inst.name.as_str()) {
-                dests.push(inst.name.clone());
-            }
-        }
-    }
-    w.set_modrinth_destinations(std::rc::Rc::new(slint::VecModel::from(dests)).into());
+    if !ids.contains(&current) { w.set_modrinth_selected_destination("None".into()); }
+    w.set_modrinth_destination_labels(std::rc::Rc::new(slint::VecModel::from(labels)).into());
+    w.set_modrinth_destinations(std::rc::Rc::new(slint::VecModel::from(ids)).into());
 }
 
 struct ThemePalette {
@@ -979,6 +1016,9 @@ fn sync_settings_to_ui(cfg: &ipc::LauncherConfig, win: &MainWindow) {
         None
     };
 
+    if custom_hex.is_none() {
+        win.set_custom_hex(get_theme_palette(&theme_name).default_accent.into());
+    }
     apply_theme_palette(win, &theme_name, custom_hex.as_deref());
 
     if let Some(anim) = cfg.animations_enabled {
@@ -1041,6 +1081,13 @@ fn sync_settings_to_ui(cfg: &ipc::LauncherConfig, win: &MainWindow) {
         win.set_ram_allocation_mb(ram as i32);
     }
 
+    win.global::<Servers>().set_grid(cfg.extra.get("server_view_mode").and_then(|v|v.as_str()) != Some("list"));
+    win.global::<Servers>().set_grid_columns(
+        cfg.extra.get("server_grid_columns").and_then(|v| v.as_i64())
+            .filter(|n| (0..=6).contains(n)).unwrap_or(0) as i32,
+    );
+    win.set_server_mode(cfg.extra.get("launch_interface").and_then(|v| v.as_str()) != Some("Classic Mode"));
+    servers::initialize(win, cfg);
     if let Some(ref action) = cfg.post_launch_action {
         win.set_post_launch_action(action.clone().into());
     } else if let Some(action) = cfg.extra.get("post_launch_action").and_then(|v| v.as_str()) {
@@ -1051,15 +1098,6 @@ fn sync_settings_to_ui(cfg: &ipc::LauncherConfig, win: &MainWindow) {
     }
     if let Some(tray) = cfg.extra.get("minimize_to_tray").and_then(|v| v.as_bool()) {
         win.set_minimize_to_tray(tray);
-    }
-    let scale_str = cfg.gui_scale.as_deref()
-        .or_else(|| cfg.extra.get("gui_scale").and_then(|v| v.as_str()))
-        .unwrap_or("100%");
-    let current_scale = win.get_gui_scale();
-    if current_scale.as_str() != scale_str {
-        win.set_gui_scale(scale_str.into());
-        let scale_factor = ipc::parse_gui_scale(scale_str);
-        apply_gui_scale_to_window(&win, scale_factor);
     }
     if let Some(console) = cfg.extra.get("keep_console_open").and_then(|v| v.as_bool()) {
         win.set_keep_console_open(console);
@@ -1100,12 +1138,9 @@ fn sync_settings_to_ui(cfg: &ipc::LauncherConfig, win: &MainWindow) {
     if let Some(dl_mod) = cfg.extra.get("max_mod_downloads").and_then(|v| v.as_i64()) {
         win.set_max_mod_downloads(dl_mod as i32);
     }
-    if let Some(thr) = cfg.extra.get("throttle_downloads").and_then(|v| v.as_bool()) {
-        win.set_throttle_downloads(thr);
-    }
-    if let Some(spd) = cfg.extra.get("max_download_speed_kb").and_then(|v| v.as_i64()) {
-        win.set_max_download_speed_kb(spd as i32);
-    }
+    let limited = cfg.extra.get("limit_download_speed_enabled").or_else(|| cfg.extra.get("throttle_downloads")).and_then(serde_json::Value::as_bool).unwrap_or(false);
+    let speed = cfg.extra.get("max_download_speed").or_else(|| cfg.extra.get("max_download_speed_kb")).and_then(serde_json::Value::as_i64).unwrap_or(2048);
+    win.set_max_download_speed_kb(if limited { speed.clamp(0, i32::MAX as i64) as i32 } else { 0 });
     if let Some(chk) = cfg.extra.get("check_updates_startup").and_then(|v| v.as_bool()) {
         win.set_check_updates_startup(chk);
     }
@@ -1136,6 +1171,10 @@ fn sync_settings_to_ui(cfg: &ipc::LauncherConfig, win: &MainWindow) {
 
 
 async fn refresh_accounts_roster(agent: &ipc::AgentClient, win_weak: slint::Weak<MainWindow>) {
+    load_accounts(agent, win_weak, true).await;
+}
+
+async fn load_accounts(agent: &ipc::AgentClient, win_weak: slint::Weak<MainWindow>, refresh_wardrobe: bool) {
     match agent.list_accounts().await {
         Ok(accts) => {
             let accounts = accts.accounts().to_vec();
@@ -1151,7 +1190,9 @@ async fn refresh_accounts_roster(agent: &ipc::AgentClient, win_weak: slint::Weak
                         w.set_has_active_head(false);
                         w.set_accounts(std::rc::Rc::new(slint::VecModel::from(Vec::<AccountData>::new())).into());
                         w.set_add_account_modal_mode("select".into());
-                        w.set_add_account_modal_open(true);
+                        if refresh_wardrobe && !w.get_onboarding_wizard_open() {
+                            w.set_add_account_modal_open(true);
+                        }
                     } else {
                         let active_idx = accounts_items.iter().position(|a| a.active.unwrap_or(false)).unwrap_or(0);
                         let active = accounts_items.get(active_idx);
@@ -1199,7 +1240,7 @@ async fn refresh_accounts_roster(agent: &ipc::AgentClient, win_weak: slint::Weak
                 }
             });
 
-            if !is_empty {
+            if refresh_wardrobe && !is_empty {
                 refresh_locker_capes(agent, win_weak.clone()).await;
                 refresh_locker_presets(agent, win_weak.clone()).await;
                 refresh_wallpapers_roster(agent, win_weak).await;
@@ -1235,7 +1276,7 @@ fn map_modpack(pack: &ipc::ModpackItem) -> ModpackData {
     }
 
     let (has_icon, icon_img) = if let Some(p) = resolved_path {
-        if let Some(img) = load_image_safely(&p) {
+        if let Some(img) = performance::image(&p,128) {
             (true, img)
         } else {
             (false, slint::Image::default())
@@ -1376,7 +1417,7 @@ fn map_modrinth_hit(hit: &ipc::ModrinthHit, default_type: &str, root: &std::path
         hit.versions.iter().take(2).cloned().collect::<Vec<_>>().join(", ")
     };
     let (has_icon, icon) = if let Some(p) = resolve_modrinth_icon_path(hit, root) {
-        if let Some(img) = load_image_safely(&p) {
+        if let Some(img) = performance::image(&p,128) {
             (true, img)
         } else {
             (false, slint::Image::default())
@@ -1556,7 +1597,7 @@ async fn update_playtime_stats_in_ui(
                             }
                         }
                     }
-                    let icon_img = load_image_safely(&resolve_icon_path(i.icon.as_deref().unwrap_or(""), &root_path)).unwrap_or_default();
+                    let icon_img = performance::image(&resolve_icon_path(i.icon.as_deref().unwrap_or(""), &root_path),96).unwrap_or_default();
                     inst_list.push((i.name.clone(), seconds, icon_img));
                 }
             }
@@ -1594,7 +1635,7 @@ async fn update_playtime_stats_in_ui(
     });
 }
 
-fn get_addons_config_state() -> (bool, usize, String) {
+fn get_addons_config_state() -> (bool, String) {
     let cfg_path = paths::get_config_path();
     if let Ok(content) = std::fs::read_to_string(&cfg_path) {
         if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
@@ -1602,22 +1643,17 @@ fn get_addons_config_state() -> (bool, usize, String) {
                 .or_else(|| val.get("streamer_privacy"))
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
-            let saved_count = val.get("addons")
-                .and_then(|a| a.get("saved_servers"))
-                .and_then(|s| s.as_array())
-                .map(|arr| arr.len())
-                .unwrap_or(0);
             let gh_repo = val.get("gh_sync_repo")
                 .and_then(|r| r.as_str())
                 .unwrap_or("")
                 .to_string();
-            return (streamer, saved_count, gh_repo);
+            return (streamer, gh_repo);
         }
     }
-    (false, 0, String::new())
+    (false, String::new())
 }
 
-fn get_builtin_addons(streamer_mode: bool, saved_servers_count: usize, gh_repo: &str) -> Vec<RawAddonItem> {
+fn get_builtin_addons(streamer_mode: bool, gh_repo: &str) -> Vec<RawAddonItem> {
     vec![
         RawAddonItem {
             id: "gh_skin_sync".to_string(),
@@ -1652,23 +1688,6 @@ fn get_builtin_addons(streamer_mode: bool, saved_servers_count: usize, gh_repo: 
             badge_text: if streamer_mode { "SHIELD ACTIVE".to_string() } else { "INACTIVE".to_string() },
             badge_color: if streamer_mode { slint::Color::from_argb_u8(255, 46, 204, 113) } else { slint::Color::from_argb_u8(255, 122, 130, 148) },
             details_text: if streamer_mode { "Shield active: Masking accounts, tokens, and IP addresses.".to_string() } else { "Protect sensitive details from broadcast and screenshots.".to_string() },
-        },
-        RawAddonItem {
-            id: "server_quick_join".to_string(),
-            name: "Server Quick Join".to_string(),
-            version: "1.0.0".to_string(),
-            author: "Amne-Dev".to_string(),
-            description: "Directly join favorite multiplayer servers with latency monitoring.".to_string(),
-            source: "builtin".to_string(),
-            installed: true,
-            icon_path: None,
-            downloads: "Built-in Tool".to_string(),
-            folder_path: "".to_string(),
-            action_id: "manage".to_string(),
-            action_label: "Manage".to_string(),
-            badge_text: if saved_servers_count == 0 { "0 SERVERS".to_string() } else { format!("{} SERVERS", saved_servers_count) },
-            badge_color: slint::Color::from_argb_u8(255, 224, 86, 253),
-            details_text: if saved_servers_count == 0 { "Click Manage to add favorite servers and monitor latency.".to_string() } else { format!("{} multiplayer servers saved with direct join.", saved_servers_count) },
         },
     ]
 }
@@ -1764,8 +1783,8 @@ async fn sync_addons_model_to_ui(
 
     // Built-in tools
     if source == "all" || source == "builtin" {
-        let (streamer, saved_count, gh_repo) = get_addons_config_state();
-        for b in get_builtin_addons(streamer, saved_count, &gh_repo) {
+        let (streamer, gh_repo) = get_addons_config_state();
+        for b in get_builtin_addons(streamer, &gh_repo) {
             if query.is_empty()
                 || b.name.to_lowercase().contains(&query)
                 || b.description.to_lowercase().contains(&query)
@@ -1856,96 +1875,6 @@ fn sync_raw_addons_to_ui(w: &MainWindow, raw_items: Vec<RawAddonItem>, is_loadin
     });
 }
 
-async fn refresh_and_ping_saved_servers(
-    agent: Option<&ipc::AgentClient>,
-    win_weak: slint::Weak<MainWindow>,
-) {
-    if let Some(agent) = agent {
-        if let Ok(servers) = agent.get_saved_servers().await {
-            let initial_items: Vec<SavedServerData> = servers.iter().map(|s| {
-                SavedServerData {
-                    id: s.id.clone().into(),
-                    name: s.name.clone().into(),
-                    address: s.address.clone().into(),
-                    port: s.port as i32,
-                    online: false,
-                    latency_ms: 0,
-                    players_online: 0,
-                    players_max: 0,
-                    version: "".into(),
-                    pinging: true,
-                }
-            }).collect();
-
-            let _ = slint::invoke_from_event_loop({
-                let win_weak = win_weak.clone();
-                let initial_items = initial_items.clone();
-                move || {
-                    if let Some(w) = win_weak.upgrade() {
-                        w.set_saved_servers(std::rc::Rc::new(slint::VecModel::from(initial_items)).into());
-                        w.set_is_pinging_servers(true);
-                    }
-                }
-            });
-
-            let mut tasks = Vec::new();
-            for s in servers {
-                let a = agent.clone();
-                tasks.push(tokio::spawn(async move {
-                    let ping_res = a.ping_server(&s.address, s.port).await;
-                    (s, ping_res)
-                }));
-            }
-
-            let mut updated_items = Vec::new();
-            for t in tasks {
-                if let Ok((s, res)) = t.await {
-                    match res {
-                        Ok(p) => {
-                            updated_items.push(SavedServerData {
-                                id: s.id.into(),
-                                name: s.name.into(),
-                                address: s.address.into(),
-                                port: s.port as i32,
-                                online: p.online,
-                                latency_ms: p.latency_ms as i32,
-                                players_online: p.players_online.unwrap_or(0) as i32,
-                                players_max: p.players_max.unwrap_or(0) as i32,
-                                version: p.version.unwrap_or_default().into(),
-                                pinging: false,
-                            });
-                        }
-                        Err(_) => {
-                            updated_items.push(SavedServerData {
-                                id: s.id.into(),
-                                name: s.name.into(),
-                                address: s.address.into(),
-                                port: s.port as i32,
-                                online: false,
-                                latency_ms: 0,
-                                players_online: 0,
-                                players_max: 0,
-                                version: "".into(),
-                                pinging: false,
-                            });
-                        }
-                    }
-                }
-            }
-
-            let _ = slint::invoke_from_event_loop({
-                let win_weak = win_weak.clone();
-                move || {
-                    if let Some(w) = win_weak.upgrade() {
-                        w.set_saved_servers(std::rc::Rc::new(slint::VecModel::from(updated_items)).into());
-                        w.set_is_pinging_servers(false);
-                    }
-                }
-            });
-        }
-    }
-}
-
 async fn refresh_addons_roster(
     agent: Option<&ipc::AgentClient>,
     win_weak: slint::Weak<MainWindow>,
@@ -1979,10 +1908,14 @@ async fn refresh_addons_roster(
         }
     }
 
+    // Local modules are usable while the remote catalogue is unavailable.
+    sync_addons_model_to_ui(win_weak.clone(), state.clone(), root_dir).await;
     let community = fetch_community_addons_from_repo(agent).await;
     {
         let mut st = state.lock().await;
-        st.community_addons = community;
+        if !community.is_empty() || st.community_addons.is_empty() {
+            st.community_addons = community;
+        }
     }
 
     sync_addons_model_to_ui(win_weak, state, root_dir).await;
@@ -1998,66 +1931,6 @@ struct ModrinthSearchState {
     offset: u32,
     has_more: bool,
     is_loading: bool,
-}
-
-fn push_or_update_notification(
-    win: &MainWindow,
-    id: &str,
-    category: &str,
-    title: &str,
-    description: &str,
-    timestamp: &str,
-    is_read: bool,
-) {
-    let current_model = win.get_notifications();
-    let mut items: Vec<NotificationItemData> = Vec::new();
-    let mut found = false;
-    for i in 0..current_model.row_count() {
-        if let Some(item) = current_model.row_data(i) {
-            if item.id == id {
-                items.push(NotificationItemData {
-                    id: id.into(),
-                    category: category.into(),
-                    title: title.into(),
-                    description: description.into(),
-                    timestamp: timestamp.into(),
-                    is_read,
-                });
-                found = true;
-            } else {
-                items.push(item);
-            }
-        }
-    }
-    if !found {
-        items.insert(0, NotificationItemData {
-            id: id.into(),
-            category: category.into(),
-            title: title.into(),
-            description: description.into(),
-            timestamp: timestamp.into(),
-            is_read,
-        });
-    }
-
-    let mut dl_count = 0;
-    let mut sess_count = 0;
-    let mut unread = 0;
-    for item in &items {
-        if item.category == "Downloads" {
-            dl_count += 1;
-        } else if item.category == "Sessions" {
-            sess_count += 1;
-        }
-        if !item.is_read {
-            unread += 1;
-        }
-    }
-
-    win.set_notifications(std::rc::Rc::new(slint::VecModel::from(items)).into());
-    win.set_active_downloads_count(dl_count);
-    win.set_active_sessions_count(sess_count);
-    win.set_unread_notifications(unread);
 }
 
 #[derive(Clone, Debug)]
@@ -2170,7 +2043,7 @@ fn sync_active_sessions_to_ui(
                     let existing = model.remove(k);
                     model.insert(target_idx, existing);
                 } else {
-                    let img = load_image_safely(&item.icon_path).unwrap_or_default();
+                    let img = performance::image(&item.icon_path,96).unwrap_or_default();
                     let row = ActiveSessionData {
                         id: item.id.clone().into(),
                         name: item.name.clone().into(),
@@ -2188,207 +2061,6 @@ fn sync_active_sessions_to_ui(
 
         win.set_active_sessions_count(list.len() as i32);
     }
-}
-
-#[derive(Clone, Debug)]
-struct ToastItem {
-    id: String,
-    title: String,
-    detail: String,
-    progress: f32,
-    status: String,
-    timeout_fraction: f32,
-    remaining_ms: u32,
-    total_ms: u32,
-    is_sticky: bool,
-    is_paused: bool,
-    can_copy: bool,
-    error_payload: String,
-    has_action: bool,
-    action_label: String,
-    is_download: bool,
-}
-
-static GLOBAL_TOAST_TRACKER: std::sync::OnceLock<Arc<std::sync::Mutex<Vec<ToastItem>>>> = std::sync::OnceLock::new();
-static DISMISSED_TOAST_IDS: std::sync::OnceLock<Arc<std::sync::Mutex<std::collections::HashSet<String>>>> = std::sync::OnceLock::new();
-
-fn get_toast_tracker() -> Arc<std::sync::Mutex<Vec<ToastItem>>> {
-    GLOBAL_TOAST_TRACKER.get_or_init(|| Arc::new(std::sync::Mutex::new(Vec::new()))).clone()
-}
-
-fn get_dismissed_toast_ids() -> Arc<std::sync::Mutex<std::collections::HashSet<String>>> {
-    DISMISSED_TOAST_IDS.get_or_init(|| Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()))).clone()
-}
-
-fn sync_toasts_to_ui(win: &MainWindow, list: &[ToastItem]) {
-    let slint_items: Vec<ToastItemData> = list
-        .iter()
-        .map(|t| ToastItemData {
-            id: t.id.clone().into(),
-            title: t.title.clone().into(),
-            detail: t.detail.clone().into(),
-            progress: t.progress,
-            status: t.status.clone().into(),
-            timeout_fraction: t.timeout_fraction,
-            is_sticky: t.is_sticky,
-            can_copy: t.can_copy,
-            error_payload: t.error_payload.clone().into(),
-            has_action: t.has_action,
-            action_label: t.action_label.clone().into(),
-            is_download: t.is_download,
-            is_paused: t.is_paused,
-        })
-        .collect();
-    win.set_active_toasts(std::rc::Rc::new(slint::VecModel::from(slint_items)).into());
-}
-
-fn show_toast_notification_with_action(
-    win: &MainWindow,
-    tracker: &std::sync::Mutex<Vec<ToastItem>>,
-    id: &str,
-    title: &str,
-    detail: &str,
-    status: &str,
-    progress: f32,
-    is_sticky: bool,
-    error_payload: &str,
-    has_action: bool,
-    action_label: &str,
-) {
-    if let Ok(dismissed) = get_dismissed_toast_ids().lock() {
-        if dismissed.contains(id) {
-            return;
-        }
-    }
-
-    if let Ok(mut list) = tracker.lock() {
-        let total_ms = match status {
-            "error" => 7000,
-            "warning" => 5000,
-            "completed" => 3500,
-            _ => 4000,
-        };
-        let can_copy = status == "error";
-        let err_str = if can_copy && error_payload.is_empty() {
-            detail.to_string()
-        } else {
-            error_payload.to_string()
-        };
-        let is_download = id.starts_with("dl-");
-
-        if let Some(existing) = list.iter_mut().find(|t| t.id == id) {
-            existing.title = title.to_string();
-            existing.detail = detail.to_string();
-            existing.status = status.to_string();
-            existing.progress = progress;
-            existing.is_sticky = is_sticky;
-            existing.can_copy = can_copy;
-            existing.error_payload = err_str;
-            existing.has_action = has_action;
-            existing.action_label = action_label.to_string();
-            existing.is_download = is_download;
-            if !is_sticky {
-                existing.total_ms = total_ms;
-                existing.remaining_ms = total_ms;
-                existing.timeout_fraction = 1.0;
-            }
-        } else {
-            while list.len() >= 4 {
-                list.remove(0);
-            }
-            list.push(ToastItem {
-                id: id.to_string(),
-                title: title.to_string(),
-                detail: detail.to_string(),
-                progress,
-                status: status.to_string(),
-                timeout_fraction: 1.0,
-                remaining_ms: total_ms,
-                total_ms,
-                is_sticky,
-                is_paused: false,
-                can_copy,
-                error_payload: err_str,
-                has_action,
-                action_label: action_label.to_string(),
-                is_download,
-            });
-        }
-        sync_toasts_to_ui(win, &list);
-    }
-}
-
-fn show_toast_notification(
-    win: &MainWindow,
-    tracker: &std::sync::Mutex<Vec<ToastItem>>,
-    id: &str,
-    title: &str,
-    detail: &str,
-    status: &str,
-    progress: f32,
-    is_sticky: bool,
-    error_payload: &str,
-) {
-    show_toast_notification_with_action(
-        win,
-        tracker,
-        id,
-        title,
-        detail,
-        status,
-        progress,
-        is_sticky,
-        error_payload,
-        false,
-        "",
-    );
-}
-
-fn push_toast(
-    win: &MainWindow,
-    id: &str,
-    title: &str,
-    detail: &str,
-    status: &str,
-) {
-    show_toast_notification(win, &get_toast_tracker(), id, title, detail, status, 100.0, false, "");
-}
-
-fn push_toast_with_progress(
-    win: &MainWindow,
-    id: &str,
-    title: &str,
-    detail: &str,
-    status: &str,
-    progress: f32,
-    is_sticky: bool,
-    error_payload: &str,
-) {
-    show_toast_notification(win, &get_toast_tracker(), id, title, detail, status, progress, is_sticky, error_payload);
-}
-
-fn push_toast_with_action(
-    win: &MainWindow,
-    id: &str,
-    title: &str,
-    detail: &str,
-    status: &str,
-    action_label: &str,
-    is_sticky: bool,
-) {
-    show_toast_notification_with_action(
-        win,
-        &get_toast_tracker(),
-        id,
-        title,
-        detail,
-        status,
-        100.0,
-        is_sticky,
-        "",
-        true,
-        action_label,
-    );
 }
 
 fn map_modrinth_version(v: &serde_json::Value) -> ModrinthVersionData {
@@ -2441,6 +2113,14 @@ struct SkinViewState {
     is_fetching: bool,
 }
 
+fn skin_error(e: ipc::IpcError) -> String {
+    match e {
+        ipc::IpcError::ServerError { message, .. } => message,
+        ipc::IpcError::Timeout(_) => "Skin service timed out. Try again.".into(),
+        _ => "Could not reach the launcher backend.".into(),
+    }
+}
+
 fn decode_b64_to_rgba(b64_str: &str) -> Option<(u32, u32, Vec<u8>)> {
     let png_bytes = base64::engine::general_purpose::STANDARD.decode(b64_str.trim()).ok()?;
     let dyn_img = image::load_from_memory(&png_bytes).ok()?;
@@ -2488,6 +2168,7 @@ async fn trigger_skin_render(
         if let Some((w, h, raw_bytes)) = decode_b64_to_rgba(&frame_data.image_base64) {
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(win) = win_weak.upgrade() {
+                    if win.get_suspended_ui() || win.get_current_tab()!="Locker" {return;}
                     let mut buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(w, h);
                     buffer.make_mut_bytes().copy_from_slice(&raw_bytes);
                     win.set_skin_preview_image(slint::Image::from_rgba8(buffer));
@@ -2708,7 +2389,9 @@ pub fn get_base_scale_factor() -> f32 {
 }
 
 pub fn apply_gui_scale_to_window(win: &MainWindow, factor: f32) {
-    let base_scale = get_base_scale_factor();
+    use slint::winit_030::WinitWindowAccessor;
+    let base_scale = win.window().with_winit_window(|w| w.scale_factor() as f32)
+        .unwrap_or_else(get_base_scale_factor);
     let effective_scale = (base_scale * factor).max(0.5);
     let phys_size = win.window().size();
     let (phys_w, phys_h) = if phys_size.width > 0 && phys_size.height > 0 {
@@ -2874,8 +2557,7 @@ pub fn open_url_in_browser(url: &str) {
 }
 
 fn restore_and_refocus_window(win: &MainWindow) {
-    let _ = win.show();
-    win.window().set_minimized(false);
+    window_preferences::resume(win);
     win32::refocus_window("Ny-Luna");
     win32::refocus_window("New Launcher");
 }
@@ -2907,6 +2589,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    if args.get(1).map(String::as_str)==Some("--after-preset") {
+        if let Some(pid)=args.get(2).and_then(|val|val.parse().ok()){performance::wait_parent(pid);}
+    }
     let is_snapshot = args.iter().any(|a| a == "--snapshot-tab");
 
     #[cfg(unix)]
@@ -2975,42 +2660,47 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let rt = tokio::runtime::Handle::current();
 
-    // Pre-initialize GUI Scale if configured
-    let initial_gui_scale = {
-        let cfg_path = paths::get_config_path();
-        if cfg_path.exists() {
-            if let Ok(bytes) = std::fs::read(&cfg_path) {
-                if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-                    json.get("gui_scale").and_then(|v| v.as_str()).map(|s| s.to_string())
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        } else {
-            None
-        }
-    }.unwrap_or_else(|| "100%".to_string());
+    // Resolve initial motion and layout preferences before the first frame. Switching layouts after
+    // startup would also allocate a second scaled panorama in Classic Mode.
+    let (initial_gui_scale, server_mode, motion, low_memory) = std::fs::read(paths::get_config_path())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .map(|cfg| {
+            let scale = cfg["gui_scale"].as_str().unwrap_or("100%").to_owned();
+            (scale, cfg["launch_interface"] != "Classic Mode", cfg["animations_enabled"].as_bool().or_else(||cfg["smooth_animations"].as_bool()).unwrap_or(true), cfg["performance_preset"]=="performance")
+        })
+        .unwrap_or_else(|| ("100%".to_owned(), true, true, false));
 
+    let renderer_override=std::env::var_os("SLINT_BACKEND").is_some();
+    if low_memory && !renderer_override {
+        slint::BackendSelector::new().backend_name("winit".into()).renderer_name("software".into()).select()?;
+    }
+    // Register before any window or scale query can create a Wayland surface.
+    #[cfg(target_os = "linux")]
+    {
+        if !low_memory || renderer_override { slint::BackendSelector::new().select()?; }
+        slint::set_xdg_app_id("nlc")?;
+    }
     // 2. Initialize Slint Window
     let main_window = MainWindow::new()?;
+    main_window.set_low_memory(low_memory);
+    main_window.set_renderer_override(renderer_override);
+    gallery::wire(&main_window,rt.clone());
+    main_window.on_full_screenshot(|path|load_image_safely(std::path::Path::new(path.as_str())).unwrap_or_default());
+    main_window.set_server_mode(server_mode);
+    main_window.set_smooth_animations(motion);
+    main_window.global::<Theme>().set_smooth_animations(motion);
+    notices::wire(&main_window);
+    animations::wire(&main_window);
     let native_scale = main_window.window().scale_factor();
     set_base_scale_factor(native_scale);
     println!("[NLC-Rust] Native display monitor DPI scale factor: {:.2}", native_scale);
 
+    let initial_gui_scale = window_preferences::scale().unwrap_or(initial_gui_scale);
     let init_factor = ipc::parse_gui_scale(&initial_gui_scale);
     main_window.set_gui_scale(initial_gui_scale.into());
     if (init_factor - 1.0).abs() > 0.01 {
         apply_gui_scale_to_window(&main_window, init_factor);
-    }
-    #[cfg(target_os = "linux")]
-    {
-        if let Err(e) = slint::set_xdg_app_id("nlc") {
-            eprintln!("[NLC-Rust] Failed to set XDG app id: {:?}", e);
-        }
-        std::env::remove_var("DESKTOP_STARTUP_ID");
-        std::env::remove_var("XDG_ACTIVATION_TOKEN");
     }
     let (init_ram_mb, init_ram_str) = detect_system_ram();
     main_window.set_total_system_ram_mb(init_ram_mb);
@@ -3024,8 +2714,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Support snapshot mode for automated verification
     let args: Vec<String> = std::env::args().collect();
     if args.len() >= 4 && args[1] == "--snapshot-tab" {
-        let _anim_state = animations::init_animations_state(&project_root);
-        let _anim_controller = _anim_state.as_ref().map(|s| animations::start_animation_controllers(&main_window, s.clone()));
         let tab_name = args[2].clone();
         let out_path = args[3].clone();
         if let Some(pos) = args.iter().position(|a| a == "--theme") {
@@ -3071,19 +2759,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 main_window.set_notifications_open(true);
             } else if tab_name == "Toast" {
                 main_window.set_current_tab("Play".into());
-                main_window.set_toast_visible(true);
-                main_window.set_toast_title("Sodium 0.6.0-fabric".into());
-                main_window.set_toast_detail("downloading 68% (4.2 MB/s)".into());
-                main_window.set_toast_progress(68.0);
-            main_window.set_toast_status("normal".into());
+                notices::download(&main_window,"dl-proj-snapshot","Sodium 0.6.0-fabric","Downloading 68% (4.2 MB/s)","normal",68.0,"");
         } else if tab_name == "Play-Launching" {
             main_window.set_current_tab("Play".into());
             main_window.set_is_launching(true);
             main_window.set_launch_progress(27.0);
             main_window.set_launch_log_text("Downloading assets (27/100)...".into());
-        } else if tab_name == "Onboarding" || tab_name == "Onboarding-Step3" {
+        } else if tab_name == "Onboarding" || tab_name.starts_with("Onboarding-Step") {
             main_window.set_onboarding_wizard_open(true);
-            main_window.set_onboarding_wizard_step(3);
+            main_window.set_onboarding_wizard_step(match tab_name.as_str() { "Onboarding-Step4" => 4, "Onboarding-Step3" => 3, "Onboarding-Step2" => 2, _ => 1 });
             wait_ms = 1000;
         } else if tab_name == "AccountModal" || tab_name == "AddAccount" {
             main_window.set_current_tab("Play".into());
@@ -3279,8 +2963,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             });
-        } else if tab_name == "Modpacks" || tab_name == "Modpacks-Mods-Grid" || tab_name == "Modpacks-Mods-List" {
+        } else if tab_name == "Modpacks-Guide" || tab_name == "Modpacks" || tab_name == "Modpacks-Mods-Grid" || tab_name == "Modpacks-Mods-List" {
             main_window.set_current_tab("Modpacks".into());
+            main_window.set_modpack_tutorial_open(tab_name == "Modpacks-Guide");
             let is_mods_grid = tab_name == "Modpacks-Mods-Grid";
             let is_mods_list = tab_name == "Modpacks-Mods-List";
             let is_mods = is_mods_grid || is_mods_list;
@@ -3310,7 +2995,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             let _ = slint::invoke_from_event_loop(move || {
                                 if let Some(w) = win_init.upgrade() {
                                     let slint_packs: Vec<ModpackData> = packs.iter().map(map_modpack).collect();
-                                    sync_modrinth_destinations(&w, &slint_packs);
+                                    sync_modrinth_destinations(&w, Some(&slint_packs));
                                     w.set_modpacks(std::rc::Rc::new(slint::VecModel::from(slint_packs)).into());
                                 }
                             });
@@ -3320,8 +3005,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             });
         } else if tab_name == "Addons" || tab_name == "Addons-MostPlayed" {
             main_window.set_current_tab("Addons".into());
-            let (streamer_mode, saved_servers_count, gh_repo) = get_addons_config_state();
-            let all_addons = get_builtin_addons(streamer_mode, saved_servers_count, &gh_repo);
+            let (streamer_mode, gh_repo) = get_addons_config_state();
+            let all_addons = get_builtin_addons(streamer_mode, &gh_repo);
             sync_raw_addons_to_ui(&main_window, all_addons, false);
             if tab_name == "Addons-MostPlayed" {
                 main_window.set_has_top_inst_1(true);
@@ -3332,20 +3017,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             wait_ms = 2500;
-        } else if tab_name == "Addons-ServerManager" {
-            main_window.set_current_tab("Addons".into());
-            let (streamer_mode, saved_servers_count, gh_repo) = get_addons_config_state();
-            let all_addons = get_builtin_addons(streamer_mode, saved_servers_count, &gh_repo);
-            sync_raw_addons_to_ui(&main_window, all_addons, false);
-            main_window.set_server_manager_open(true);
-            let win_init = main_window.as_weak();
-            let root_init = project_root.clone();
-            tokio::spawn(async move {
-                if let Ok(agent) = AgentClient::spawn(root_init).await {
-                    refresh_and_ping_saved_servers(Some(&agent), win_init).await;
-                }
-            });
-            wait_ms = 4000;
         } else if tab_name == "Settings" || tab_name == "Settings-Appearance" || tab_name == "Settings-Memory" || tab_name == "Settings-Close" || tab_name == "Settings-Integrations" || tab_name == "Settings-Discord-Server" || tab_name == "Settings-Discord-Launcher" {
             main_window.set_current_tab("Settings".into());
             main_window.set_sidebar_mode("settings".into());
@@ -3399,7 +3070,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         let w = pix.width();
                         let h = pix.height();
                         let raw_bytes: Vec<u8> = pix.as_slice().iter().flat_map(|p| [p.r, p.g, p.b, p.a]).collect();
-                        
+
                                                 println!("[NLC-Rust] DEBUG: win.window().size()={:?}, snapshot=({}, {})", win.window().size(), w, h);
 
                         println!("[NLC-Rust] DEBUG: win.window().size()={:?}, snapshot=({}, {})", win.window().size(), w, h);
@@ -3432,8 +3103,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let win_weak_quit = main_window.as_weak();
             t.on_show_window(move || {
                 if let Some(win) = win_weak_tray.upgrade() {
-                    let _ = win.show();
-                    win.window().set_minimized(false);
+                    window_preferences::resume(&win);
                 }
             });
             t.on_quit_app(move || {
@@ -3485,9 +3155,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    let native_close = main_window.as_weak();
+    main_window.window().on_close_requested(move || {
+        if let Some(win) = native_close.upgrade() {
+            window_preferences::capture(&win);
+        }
+        slint::CloseRequestResponse::HideWindow
+    });
     let win_weak_close = main_window.as_weak();
     main_window.on_close_window(move || {
         if let Some(win) = win_weak_close.upgrade() {
+            window_preferences::capture(&win);
             if win.get_minimize_to_tray() {
                 let _ = win.hide();
             } else {
@@ -3511,28 +3189,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    // 3. Spawn background agent IPC client with immediate visual presentation
-    main_window.window().set_maximized(true);
+    // Warm optional pages only after the splash has stopped intercepting input.
+    let (dismissed_tx, dismissed_rx) = tokio::sync::oneshot::channel();
+    let dismissed_tx = std::cell::RefCell::new(Some(dismissed_tx));
+    let startup_window = main_window.as_weak();
+    main_window.on_startup_dismissed(move || {
+        if let Some(tx) = dismissed_tx.borrow_mut().take() {
+            if let Some(w) = startup_window.upgrade() {
+                let screen = if w.get_onboarding_wizard_open() { "Onboarding" }
+                    else if w.get_add_account_modal_open() { "Account setup" }
+                    else { "Play" };
+                println!("[NLC-Rust] Startup splash dismissed: {screen}");
+            }
+            let _ = tx.send(());
+        }
+    });
+
+    // Initialize the native window before starting the backend.
+    window_preferences::restore(&main_window);
 
     main_window.set_startup_splash_active(true);
     main_window.set_startup_splash_progress(0.20);
     main_window.set_startup_splash_status("Starting Ny-Luna...".into());
     let _ = main_window.show();
-    main_window.window().set_maximized(true);
-
-    let win_weak_max_boot = main_window.as_weak();
-    slint::Timer::single_shot(std::time::Duration::from_millis(50), move || {
-        if let Some(w) = win_weak_max_boot.upgrade() {
-            w.window().set_maximized(true);
-        }
-    });
-
-    let win_weak_max_boot2 = main_window.as_weak();
-    slint::Timer::single_shot(std::time::Duration::from_millis(200), move || {
-        if let Some(w) = win_weak_max_boot2.upgrade() {
-            w.window().set_maximized(true);
-        }
-    });
+    window_preferences::restore(&main_window);
+    #[cfg(target_os = "linux")]
+    {
+        std::env::remove_var("DESKTOP_STARTUP_ID");
+        std::env::remove_var("XDG_ACTIVATION_TOKEN");
+    }
+    let _geometry_timer = window_preferences::track(&main_window);
 
     let agent_result = AgentClient::spawn(project_root.clone()).await;
 
@@ -3550,7 +3236,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             None
         }
     };
+    let _resource_timer=performance::wire(&main_window,agent_client.clone(),low_memory);
     *agent_close_holder.lock().unwrap() = agent_client.clone();
+    updates::wire(&main_window,agent_client.clone(),rt.clone());
+    social::wire(&main_window, agent_client.clone(), rt.clone());
+    friends::wire(&main_window, agent_client.clone(), rt.clone());
+    servers::wire(&main_window, agent_client.clone(), rt.clone());
 
     // 4. Wire Background Push Event Listener
     let active_sessions_tracker = Arc::new(std::sync::Mutex::new(Vec::<ActiveSessionItem>::new()));
@@ -3592,11 +3283,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     let win_weak = win_weak_inner.clone();
                                     let _ = slint::invoke_from_event_loop(move || {
                                         if let Some(win) = win_weak.upgrade() {
-                                            win.set_ms_status(format!("Error: {}", err).into());
+                                            win.set_ms_user_code("".into());
+                                            win.set_ms_status("".into());
                                             win.set_add_account_error(err.into());
                                         }
                                     });
                                 }
+                            }
+                            "launcher_update" => {
+                                let data=event.payload;
+                                let _=win_weak_inner.upgrade_in_event_loop(move|w|updates::event(&w,data));
+                            }
+                            "friends" => {
+                                let weak = win_weak_inner.clone();
+                                let data = event.payload;
+                                let _ = weak.upgrade_in_event_loop(move |w| friends::event(&w, data));
                             }
                             "discord_status_changed" => {
                                 let connected = event.payload.get("connected").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -3714,12 +3415,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     }
                                 }
 
+                                let measurable=event.payload["measurable"]==true;
+                                let server_id = event.payload.get("server_id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
                                 let is_active = !matches!(state.as_str(), "running" | "exited" | "stopped" | "error");
                                 let win_weak = win_weak_inner.clone();
                                 let tracker_ui = active_sessions_tracker_events.clone();
                                 let _ = slint::invoke_from_event_loop(move || {
                                     if let Some(win) = win_weak.upgrade() {
                                         sync_active_sessions_to_ui(&win, &tracker_ui);
+                                        servers::advance(&win,&server_id,&state,&msg,&launch_id,if measurable {progress}else{-1.});
+                                        let session_id = format!("sess-{effective_id}");
+                                        if state == "running" {
+                                            push_toast(&win, &session_id, "Minecraft running", &instance_name, "completed");
+                                        }
                                         win.set_is_launching(is_active);
                                         win.set_launch_progress(normalize_launch_progress(progress));
                                         if !msg.is_empty() {
@@ -3734,12 +3442,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                             println!("[NLC-Rust] Executing post-launch behavior: '{}'", action_str);
                                             match action_str {
                                                 "Minimise to taskbar" | "minimize_taskbar" => {
+                                                    window_preferences::suspend(&win);
                                                     win.window().set_minimized(true);
                                                 }
                                                 "Minimise to tray" | "minimize_tray" => {
+                                                    window_preferences::suspend(&win);
                                                     let _ = win.hide();
                                                 }
                                                 "Close" | "close" => {
+                                                    window_preferences::capture(&win);
                                                     let _ = win.hide();
                                                     std::process::exit(0);
                                                 }
@@ -3749,25 +3460,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                             }
                                         } else if state == "error" {
                                             win.set_launch_progress(0.0);
-                                            win.set_toast_visible(true);
                                             let lower_msg = msg.to_lowercase();
                                             let (err_title, err_detail, err_status) = if lower_msg.contains("cancelled") || lower_msg.contains("canceled") {
                                                 ("Launch Cancelled", "Game launch was aborted.", "warning")
                                             } else {
                                                 ("Launch Failed", if msg.is_empty() { "Failed to launch Minecraft instance." } else { &msg }, "error")
                                             };
-                                            win.set_toast_title(err_title.into());
-                                            win.set_toast_detail(err_detail.into());
-                                            win.set_toast_status(err_status.into());
-                                            show_toast_notification(&win, &get_toast_tracker(), "launch-progress", err_title, err_detail, err_status, 0.0, false, &msg);
+                                            push_toast(&win, &session_id, err_title, err_detail, err_status);
                                         } else if state == "stopped" || state == "exited" {
                                             win.set_launch_progress(0.0);
                                             win.set_launch_log_text("".into());
-                                            win.set_toast_visible(false);
-                                            if let Ok(mut list) = get_toast_tracker().lock() {
-                                                list.retain(|t| t.id != "launch-progress");
-                                                sync_toasts_to_ui(&win, &list);
-                                            }
+                                            push_toast(&win, &session_id, "Game closed", &instance_name, "info");
                                             let action = win.get_post_launch_action();
                                             let action_str = action.as_str().trim();
                                             if action_str == "Minimise to taskbar"
@@ -3834,6 +3537,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 });
                                 update_playtime_stats_in_ui(&agent_inner, win_weak_inner.clone(), &root_dir_inner).await;
                             }
+                            "multiplayer_sync_warning" => {
+                                let message = event.payload["message"].as_str().unwrap_or("Could not update Minecraft's multiplayer list.").to_owned();
+                                let _ = win_weak_inner.upgrade_in_event_loop(move |w| {
+                                    push_toast(&w, "multiplayer-sync", "Minecraft multiplayer list", &message, "warning");
+                                });
+                            }
                             "config_changed" => {
                                 if let Some(key) = event.payload.get("key").and_then(|k| k.as_str()) {
                                     if key == "active_profile" {
@@ -3864,7 +3573,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                                         let choice_items: Vec<InstallationChoice> = items.iter().map(map_installation_choice).collect();
                                                         win.set_installations(std::rc::Rc::new(slint::VecModel::from(slint_items)).into());
                                                         win.set_compatible_installations(std::rc::Rc::new(slint::VecModel::from(choice_items)).into());
-                                                        sync_modrinth_destinations(&win, &[]);
+                                                        sync_modrinth_destinations(&win, None);
                                                     }
                                                 });
                                             }
@@ -3879,7 +3588,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                         let _ = slint::invoke_from_event_loop(move || {
                                             if let Some(win) = win_weak.upgrade() {
                                                 let slint_packs: Vec<ModpackData> = packs.iter().map(map_modpack).collect();
-                                                sync_modrinth_destinations(&win, &slint_packs);
+                                                sync_modrinth_destinations(&win, Some(&slint_packs));
                                                 win.set_modpacks(std::rc::Rc::new(slint::VecModel::from(slint_packs)).into());
                                             }
                                         });
@@ -3889,7 +3598,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             "download_progress" => {
                                 let status = event.payload.get("status").and_then(|v| v.as_str()).unwrap_or("").to_string();
                                 let filename = event.payload.get("filename").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                                let pct = event.payload.get("percentage").or(event.payload.get("progress")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                let pct = event.payload.get("percentage").or(event.payload.get("progress")).and_then(|v| v.as_f64()).unwrap_or(-1.0);
                                 let speed = event.payload.get("speed").and_then(|v| v.as_str()).unwrap_or("").to_string();
                                 let err_msg = event.payload.get("message").and_then(|v| v.as_str()).unwrap_or("Download failed").to_string();
                                 let task_id = event.payload.get("task_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -3925,83 +3634,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 let notif_id_cloned = notif_id.clone();
                                 let _ = slint::invoke_from_event_loop(move || {
                                     if let Some(win) = win_weak.upgrade() {
-                                        let is_sticky = status != "completed" && status != "error" && status != "failed";
-                                        let toast_status = if status == "completed" {
-                                            "completed"
-                                        } else if status == "error" || status == "failed" {
-                                            "error"
-                                        } else {
-                                            "normal"
+                                        let toast_status = match status.as_str() {
+                                            "error" if detail == "Download cancelled by user" => "warning",
+                                            "completed" => "completed",
+                                            "error" | "failed" => "error",
+                                            "paused" => "paused",
+                                            "cancelled" | "canceled" => "warning",
+                                            _ => "normal",
                                         };
-
-                                        let (toast_detail, notif_desc) = if status == "completed" {
-                                            let d = if total_files > 1 {
-                                                format!("Installed {} mods successfully ✓", total_files)
-                                            } else {
-                                                "Completed ✓".to_string()
-                                            };
-                                            (d.clone(), d)
-                                        } else if status == "error" || status == "failed" {
-                                            (err_msg.clone(), err_msg.clone())
-                                        } else {
-                                            let d = if total_files > 1 {
-                                                if !detail.is_empty() {
-                                                    detail.clone()
-                                                } else {
-                                                    format!("Downloading {}/{} mods ({:.0}%)", current_file, total_files, pct)
-                                                }
-                                            } else if !detail.is_empty() {
-                                                detail.clone()
-                                            } else if !speed.is_empty() {
-                                                format!("{:.0}% ({})", pct, speed)
-                                            } else {
-                                                format!("{:.0}%", pct)
-                                            };
-                                            (d.clone(), d)
+                                        let toast_detail = match toast_status {
+                                            "completed" => "Download complete".to_string(),
+                                            "error" if detail.is_empty() => err_msg,
+                                            "paused" => "Download paused".to_string(),
+                                            "warning" => "Download cancelled".to_string(),
+                                            _ if !detail.is_empty() => detail,
+                                            _ if pct >= 0.0 => format!("Downloading {pct:.0}%  {speed}"),
+                                            _ if total_files > 0 => format!("File {current_file} of {total_files}"),
+                                            _ => "Downloading…".to_string(),
                                         };
-
-                                        let is_dismissed = if let Ok(dismissed) = get_dismissed_toast_ids().lock() {
-                                            dismissed.contains(&notif_id_cloned)
-                                        } else {
-                                            false
-                                        };
-
-                                        if status == "completed" || status == "error" || status == "failed" {
-                                            if let Ok(mut dismissed) = get_dismissed_toast_ids().lock() {
-                                                dismissed.remove(&notif_id_cloned);
-                                            }
-                                        }
-
-                                        if !is_dismissed {
-                                            push_toast_with_progress(
-                                                &win,
-                                                &notif_id_cloned,
-                                                &display_title,
-                                                &toast_detail,
-                                                toast_status,
-                                                pct as f32,
-                                                is_sticky,
-                                                &err_msg,
-                                            );
-
-                                            // Keep legacy toast properties populated for fallback
-                                            win.set_toast_visible(true);
-                                            win.set_toast_title(display_title.clone().into());
-                                            win.set_toast_detail(toast_detail.clone().into());
-                                            win.set_toast_progress(pct as f32);
-                                            win.set_toast_status(toast_status.into());
-                                        }
-
-                                        // Update Notification Center dynamically for all downloads
-                                        push_or_update_notification(
-                                            &win,
-                                            &notif_id_cloned,
-                                            "Downloads",
-                                            &display_title,
-                                            &notif_desc,
-                                            "Just now",
-                                            false,
-                                        );
+                                        notices::download(&win, &notif_id_cloned, &display_title, &toast_detail, toast_status, pct as f32, &task_id);
                                         if status == "completed" {
                                             win.set_modrinth_status_text(format!("Downloaded {} ✓", display_title).into());
                                             win.set_modrinth_details_install_status("installed".into());
@@ -4052,7 +3703,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let agent_init = agent.clone();
         let win_weak_init = main_window.as_weak();
         let root_dir_init = project_root.clone();
-        let state_addons_init = state_addons.clone();
         let modpack_tut_init = modpack_tutorial_tracker.clone();
         tokio::spawn(async move {
             let win_splash_st1 = win_weak_init.clone();
@@ -4064,32 +3714,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             });
 
             // 1. Concurrently fetch essential startup data in parallel
-            let (cfg_res, _, inst_res, loaders_res, vers_res, packs_res, _, _) = tokio::join!(
+            let (cfg_res, _, inst_res) = tokio::join!(
                 agent_init.get_config(),
-                refresh_accounts_roster(&agent_init, win_weak_init.clone()),
+                load_accounts(&agent_init, win_weak_init.clone(), false),
                 agent_init.list_instances(),
-                agent_init.list_loaders(),
-                agent_init.list_versions("Vanilla", false),
-                agent_init.list_modpacks(),
-                update_playtime_stats_in_ui(&agent_init, win_weak_init.clone(), &root_dir_init),
-                refresh_addons_roster(Some(&agent_init), win_weak_init.clone(), state_addons_init.clone(), &root_dir_init),
             );
-
-            // Request initial Discord status
-            let agent_discord_init = agent_init.clone();
-            let win_weak_discord = win_weak_init.clone();
-            tokio::spawn(async move {
-                if let Ok(res) = agent_discord_init.get_discord_status().await {
-                    let connected = res.get("connected").and_then(|v| v.as_bool()).unwrap_or(false);
-                    let status_text = res.get("status_text").and_then(|v| v.as_str()).unwrap_or("Not Connected").to_string();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(w) = win_weak_discord.upgrade() {
-                            w.set_discord_connected(connected);
-                            w.set_discord_status(status_text.into());
-                        }
-                    });
-                }
-            });
 
             // 2. Apply config
             let mut active_inst_id_from_cfg: Option<String> = None;
@@ -4109,6 +3738,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         if !first_run_completed {
                             w.set_onboarding_wizard_step(1);
                             w.set_onboarding_wizard_open(true);
+                        } else if w.get_accounts().row_count() == 0 {
+                            w.set_add_account_modal_open(true);
                         }
                     }
                 });
@@ -4126,7 +3757,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         let choice_items: Vec<InstallationChoice> = items_clone.iter().map(map_installation_choice).collect();
                         w.set_installations(std::rc::Rc::new(slint::VecModel::from(slint_items.clone())).into());
                         w.set_compatible_installations(std::rc::Rc::new(slint::VecModel::from(choice_items)).into());
-                        sync_modrinth_destinations(&w, &[]);
+                        sync_modrinth_destinations(&w, None);
 
                         let target_inst = if let Some(ref tid) = chosen_cfg_id {
                             slint_items.iter().find(|i| i.id == tid.as_str() || i.name == tid.as_str()).or_else(|| slint_items.first())
@@ -4143,7 +3774,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             let v_disp = if chosen.loader != "" && chosen.loader != "Vanilla" {
                                 format!("{} {}", chosen.loader, chosen.version)
                             } else if chosen.version == "latest-release" {
-                                "Vanilla 1.21.4 (Latest Release)".to_string()
+                                "Vanilla (Latest Release)".to_string()
                             } else {
                                 format!("Vanilla {}", chosen.version)
                             };
@@ -4152,6 +3783,53 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 });
             }
+
+            let win_splash_fin = win_weak_init.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(w) = win_splash_fin.upgrade() {
+                    w.set_startup_splash_progress(1.0);
+                    w.set_loading_packs(true);
+                    w.set_startup_splash_status("Ready!".into());
+                    w.set_startup_splash_ready(true);
+                }
+            });
+
+            if dismissed_rx.await.is_err() { return; }
+
+            let agent_sync = agent_init.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+                let _ = agent_sync.call::<serde_json::Value>("server_sync", serde_json::json!({})).await;
+            });
+
+            // Request initial Discord status
+            let agent_discord_init = agent_init.clone();
+            let win_weak_discord = win_weak_init.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+                if let Ok(res) = agent_discord_init.get_discord_status().await {
+                    let connected = res.get("connected").and_then(|v| v.as_bool()).unwrap_or(false);
+                    let status_text = res.get("status_text").and_then(|v| v.as_str()).unwrap_or("Not Connected").to_string();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(w) = win_weak_discord.upgrade() {
+                            w.set_discord_connected(connected);
+                            w.set_discord_status(status_text.into());
+                        }
+                    });
+                }
+            });
+
+            let stats_agent = agent_init.clone();
+            let stats_window = win_weak_init.clone();
+            let stats_root = root_dir_init.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+                update_playtime_stats_in_ui(&stats_agent, stats_window, &stats_root).await;
+            });
+            let (loaders_res, packs_res) = tokio::join!(
+                agent_init.list_loaders(),
+                agent_init.list_modpacks(),
+            );
 
             // 4. Apply loaders
             if let Ok(ref loaders_resp) = loaders_res {
@@ -4170,25 +3848,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 });
             }
 
-            // 5. Apply versions
-            if let Ok(ref versions_resp) = vers_res {
-                let versions: Vec<slint::SharedString> = versions_resp.releases.iter().map(|s| s.as_str().into()).collect();
-                let count = versions.len();
-                let latest = versions_resp.latest_release.clone().or_else(|| versions_resp.releases.first().cloned()).unwrap_or_else(|| "1.21.4".to_string());
-                let win_weak_inner = win_weak_init.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(w) = win_weak_inner.upgrade() {
-                        if !versions.is_empty() {
-                            w.set_available_versions(std::rc::Rc::new(slint::VecModel::from(versions)).into());
-                            w.set_version_fetch_status(format!("Found {} Vanilla versions", count).into());
-                        }
-                        if w.get_selected_version() == "latest-release" {
-                            w.set_selected_version_display(format!("Vanilla {} (Latest Release)", latest).into());
-                        }
-                    }
-                });
-            }
-
             // 6. Apply modpacks
             if let Ok(ref packs) = packs_res {
                 let win_weak_inner = win_weak_init.clone();
@@ -4196,51 +3855,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(w) = win_weak_inner.upgrade() {
                         let slint_packs: Vec<ModpackData> = packs_clone.iter().map(map_modpack).collect();
-                        sync_modrinth_destinations(&w, &slint_packs);
+                        sync_modrinth_destinations(&w, Some(&slint_packs));
                         w.set_modpacks(std::rc::Rc::new(slint::VecModel::from(slint_packs)).into());
                     }
                 });
             }
 
-            // 7. Ready! Signal splash to finish current cycle and smoothly fade into content
-            let win_splash_fin = win_weak_init.clone();
+            let packs_ui = win_weak_init.clone();
             let _ = slint::invoke_from_event_loop(move || {
-                if let Some(w) = win_splash_fin.upgrade() {
-                    w.set_startup_splash_progress(1.0);
-                    w.set_startup_splash_status("Ready!".into());
-                    w.set_startup_splash_ready(true);
-                    w.window().set_maximized(true);
-                }
+                if let Some(w) = packs_ui.upgrade() { w.set_loading_packs(false); }
             });
 
-            // Watchdog fallback to ensure splash is never permanently stuck
-            let win_splash_dismiss = win_weak_init.clone();
-            tokio::spawn(async move {
-                tokio::time::sleep(tokio::time::Duration::from_secs(6)).await;
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(w) = win_splash_dismiss.upgrade() {
-                        if w.get_startup_splash_active() {
-                            w.set_startup_splash_active(false);
-                        }
-                    }
-                });
-            });
-
-            // 8. Non-blocking background warmup for wardrobe and mods
+            // The equipped Play background is independent of the Locker previews.
             let agent_bg = agent_init.clone();
             let win_weak_bg = win_weak_init.clone();
             tokio::spawn(async move {
-                refresh_locker_capes(&agent_bg, win_weak_bg.clone()).await;
-                refresh_locker_presets(&agent_bg, win_weak_bg.clone()).await;
                 refresh_wallpapers_roster(&agent_bg, win_weak_bg.clone()).await;
-                if let Ok(mods) = agent_bg.list_pack_mods("fabulously-optimized").await {
-                    let win_inner = win_weak_bg.clone();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(w) = win_inner.upgrade() {
-                            let slint_mods: Vec<ModCardData> = mods.iter().enumerate().map(|(idx, m)| map_mod_card(m, idx)).collect();
-                            w.set_modpack_mods(std::rc::Rc::new(slint::VecModel::from(slint_mods)).into());
-                        }
-                    });
+                if !low_memory {
+                    refresh_locker_presets(&agent_bg, win_weak_bg.clone()).await;
+                    refresh_locker_capes(&agent_bg, win_weak_bg).await;
                 }
             });
 
@@ -4250,47 +3883,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .ok()
                 .and_then(|c| c.extra.get("check_updates_startup").and_then(|v| v.as_bool()))
                 .unwrap_or(true);
-            if check_up_enabled {
-                let agent_up = agent_init.clone();
-                let win_weak_up = win_weak_init.clone();
-                tokio::spawn(async move {
-                    tokio::time::sleep(tokio::time::Duration::from_millis(2500)).await;
-                    if let Ok(res) = agent_up.call::<serde_json::Value>("system_check_updates", serde_json::json!({})).await {
-                        let is_update = res.get("update_available").and_then(|v| v.as_bool()).unwrap_or(false);
-                        let latest_ver = res.get("latest_version").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                        let up_ver = latest_ver.clone();
-                        let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(w) = win_weak_up.upgrade() {
-                                if is_update && !up_ver.is_empty() {
-                                    w.set_update_status_text(format!("Update Available: v{}", up_ver).into());
-                                    w.set_update_status_description(format!("New version v{} is available for download.", up_ver).into());
-                                    push_toast_with_action(
-                                        &w,
-                                        "updater",
-                                        "Update Available!",
-                                        &format!("New version v{} is available.", up_ver),
-                                        "info",
-                                        "Update",
-                                        true,
-                                    );
-                                    push_or_update_notification(
-                                        &w,
-                                        "updater",
-                                        "System",
-                                        "Update Available!",
-                                        &format!("New version v{} is available.", up_ver),
-                                        "Just now",
-                                        false,
-                                    );
-                                } else {
-                                    w.set_update_status_text(format!("Up to Date (v{})", env!("CARGO_PKG_VERSION")).into());
-                                    w.set_update_status_description("All core modules and CDC patches up-to-date.".into());
-                                }
-                            }
-                        });
-                    }
-                });
-            }
+            let agent_up=agent_init.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+                let _=agent_up.call::<serde_json::Value>("system_update",serde_json::json!({"op":"start","enabled":check_up_enabled,"pid":std::process::id(),"version":env!("CARGO_PKG_VERSION")})).await;
+            });
         });
     }
 
@@ -4300,7 +3897,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let root_dir_fallback = project_root.clone();
         tokio::spawn(async move {
             refresh_addons_roster(None, win_weak_fallback.clone(), state_addons_fallback, &root_dir_fallback).await;
-            tokio::time::sleep(tokio::time::Duration::from_millis(1200)).await;
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(w) = win_weak_fallback.upgrade() {
                     w.set_startup_splash_progress(1.0);
@@ -4322,31 +3918,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         cape_path: None,
         is_fetching: false,
     }));
-
-    if let Some(ref agent) = agent_client {
-        let ag_skin = agent.clone();
-        let win_skin = main_window.as_weak();
-        let state_skin = skin_state.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
-            if let Ok(info) = ag_skin.get_skin(ipc::GetSkinRequest::default()).await {
-                let model = info.skin_model.unwrap_or_else(|| "classic".to_string());
-                {
-                    let mut s = state_skin.lock().await;
-                    s.skin_path = info.skin_path;
-                    s.cape_path = info.cape_path;
-                    s.model = model.clone();
-                }
-                let win_inner = win_skin.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(w) = win_inner.upgrade() {
-                        w.set_locker_model(model.into());
-                    }
-                });
-            }
-            trigger_skin_render(ag_skin, win_skin, state_skin).await;
-        });
-    }
 
     // 5b. Wire 3D Skin Preview Callbacks
     let win_weak_drag = main_window.as_weak();
@@ -4476,8 +4047,79 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent_client_tab = agent_client.clone();
     let win_weak_tab_change = main_window.as_weak();
     let modpack_tut_tab = modpack_tutorial_tracker.clone();
+    let state_for_locker = skin_state.clone();
+    let catalogue_requested = std::cell::Cell::new(false);
     main_window.on_tab_changed(move |new_tab| {
         let new_tab_str = new_tab.to_string();
+        if let Some(w)=win_weak_tab_change.upgrade(){performance::tab(&w,&new_tab_str,agent_client_tab.clone());}
+        if new_tab_str=="Addons" {
+            if let Some(w)=win_weak_tab_change.upgrade() {
+                if w.get_addons().row_count()==0 && !w.get_addons_is_loading() {
+                    w.set_addons_is_loading(true);
+                    w.invoke_refresh_addons();
+                }
+            }
+        }
+        if matches!(new_tab_str.as_str(),"Installations"|"Modpacks"|"Mods"|"Modrinth")
+            && !catalogue_requested.replace(true) {
+            if let Some(version_agent) = agent_client_tab.as_ref() {
+            // A slow version manifest must not delay the other local catalogs.
+            let version_agent = version_agent.clone();
+            let version_window = win_weak_tab_change.clone();
+            tokio::spawn(async move {
+                let vers_res = version_agent.list_versions("Vanilla", false).await;
+                // 5. Apply versions
+                if let Ok(ref versions_resp) = vers_res {
+                    let versions: Vec<slint::SharedString> = versions_resp.releases.iter().map(|s| s.as_str().into()).collect();
+                    let count = versions.len();
+                    let latest = versions_resp.latest_release.clone().filter(|v| !v.is_empty())
+                        .or_else(|| versions_resp.releases.first().cloned()).unwrap_or_default();
+                    let win_weak_inner = version_window;
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(w) = win_weak_inner.upgrade() {
+                            // A request from the installation editor takes precedence over warmup.
+                            if !versions.is_empty() && w.get_version_fetch_status() == "Ready" {
+                                w.set_available_versions(std::rc::Rc::new(slint::VecModel::from(versions)).into());
+                                w.set_version_fetch_status(format!("Found {} Vanilla versions", count).into());
+                            }
+                            w.global::<Servers>().set_latest_release(latest.clone().into());
+                            if w.get_selected_version() == "latest-release" && !latest.is_empty() {
+                                w.set_selected_version_display(format!("Vanilla {} (Latest Release)", latest).into());
+                            }
+                        }
+                    });
+                }
+
+            });
+
+            }
+        }
+        // Defer NumPy and the 3D renderer until a player actually opens Locker.
+        if new_tab_str=="Locker" {
+            if let Some(ref agent) = agent_client_tab {
+                let ag_skin = agent.clone();
+                let win_skin = win_weak_tab_change.clone();
+                let state_skin = state_for_locker.clone();
+                tokio::spawn(async move {
+                    if let Ok(info) = ag_skin.get_skin(ipc::GetSkinRequest::default()).await {
+                        let model = info.skin_model.unwrap_or_else(|| "classic".to_string());
+                        {
+                            let mut s = state_skin.lock().await;
+                            s.skin_path = info.skin_path;
+                            s.cape_path = info.cape_path;
+                            s.model = model.clone();
+                        }
+                        let win_inner = win_skin.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(w) = win_inner.upgrade() {
+                                w.set_locker_model(model.into());
+                            }
+                        });
+                    }
+                    trigger_skin_render(ag_skin, win_skin, state_skin).await;
+                });
+            }
+        }
         let was_locker = {
             let mut guard = prev_tab_cb.lock().unwrap();
             let was = *guard == "Locker";
@@ -4582,10 +4224,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let win_warn = win.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(w) = win_warn.upgrade() {
-                    w.set_toast_visible(true);
-                    w.set_toast_title("Capes Locked".into());
-                    w.set_toast_detail("Capes are exclusively available for Microsoft accounts.".into());
-                    w.set_toast_status("warning".into());
                     push_toast(&w, "cape-locked", "Capes Locked", "Capes are exclusively available for Microsoft accounts.", "warning");
                 }
             });
@@ -4751,10 +4389,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             trigger_skin_render(ag.clone(), win.clone(), state.clone()).await;
                             let _ = slint::invoke_from_event_loop(move || {
                                 if let Some(w) = win.upgrade() {
-                                    w.set_toast_visible(true);
-                                    w.set_toast_title("Skin Uploaded".into());
-                                    w.set_toast_detail("Custom skin applied to preview stage ✓".into());
-                                    w.set_toast_status("completed".into());
                                     push_toast(&w, "skin-upload", "Skin Uploaded", "Custom skin applied to preview stage ✓", "completed");
                                 }
                             });
@@ -4780,6 +4414,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let win_weak_st_close = main_window.as_weak();
     main_window.on_steal_close_modal(move || {
         if let Some(w) = win_weak_st_close.upgrade() {
+            w.set_skin_request("".into());
+            w.set_skin_ticket("".into());
             w.set_steal_modal_open(false);
             w.set_steal_has_preview(false);
             w.set_steal_is_loading(false);
@@ -4795,15 +4431,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         if u_str.is_empty() { return; }
         let win = win_weak_st_fetch.clone();
         let agent = agent_client_st_fetch.clone();
-        let _ = slint::invoke_from_event_loop({
-            let win = win.clone();
-            move || {
-                if let Some(w) = win.upgrade() {
-                    w.set_steal_is_loading(true);
-                    w.set_steal_status_message("".into());
-                }
-            }
-        });
+        let Some(w) = win.upgrade() else {return};
+        if agent.is_none() {
+            push_toast(&w,"skin-fetch","Skin lookup","Launcher backend is unavailable.","failed");
+            return;
+        }
+        let request = uuid::Uuid::new_v4().to_string();
+        w.set_skin_request(request.as_str().into());
+        w.set_skin_ticket("".into());
+        w.set_steal_is_loading(true);
+        w.set_steal_has_preview(false);
         rt_st_fetch.spawn(async move {
             if let Some(ref ag) = agent {
                 let res = ag.call::<serde_json::Value>("skin_steal_preview", serde_json::json!({ "username": u_str })).await;
@@ -4813,32 +4450,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         let model = data.get("model").and_then(|v| v.as_str()).unwrap_or("classic").to_string();
                         let decoded = decode_b64_to_rgba(b64);
                         let win_ui = win.clone();
-                        let u_copy = u_str.clone();
+                        let u_copy = data["username"].as_str().unwrap_or("Skin").to_owned();
+                        let ticket = data["preview_id"].as_str().unwrap_or_default().to_owned();
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(w) = win_ui.upgrade() {
+                                if w.get_skin_request().as_str()!=request || !w.get_steal_modal_open() {return;}
                                 w.set_steal_is_loading(false);
                                 if let Some((width, height, raw)) = decoded {
                                     let mut buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(width, height);
                                     buffer.make_mut_bytes().copy_from_slice(&raw);
                                     w.set_steal_preview_image(slint::Image::from_rgba8(buffer));
+                                    w.set_skin_ticket(ticket.into());
                                     w.set_steal_has_preview(true);
                                     w.set_steal_preview_model(model.into());
                                     w.set_steal_preview_username(u_copy.into());
                                 } else {
                                     w.set_steal_has_preview(false);
-                                    w.set_steal_status_message("Failed to decode preview image.".into());
+                                    push_toast(&w,"skin-fetch","Skin preview","Failed to decode preview image.","failed");
                                 }
                             }
                         });
                     }
-                    Err(_e) => {
-                        let err_msg = format!("Player '{}' not found or skin unavailable.", u_str);
+                    Err(e) => {
+                        let err_msg = skin_error(e);
                         let win_ui = win.clone();
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(w) = win_ui.upgrade() {
+                                if w.get_skin_request().as_str()!=request || !w.get_steal_modal_open() {return;}
                                 w.set_steal_is_loading(false);
                                 w.set_steal_has_preview(false);
-                                w.set_steal_status_message(err_msg.into());
+                                push_toast(&w,"skin-fetch","Skin lookup",&err_msg,"failed");
                             }
                         });
                     }
@@ -4855,19 +4496,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let win = win_weak_st_confirm.clone();
         let agent = agent_client_st_confirm.clone();
         let state = skin_state_st_confirm.clone();
-        let (u_str, m_str) = {
-            if let Some(w) = win.upgrade() {
-                (w.get_steal_preview_username().to_string(), w.get_steal_preview_model().to_string())
-            } else {
-                (String::new(), String::new())
-            }
-        };
-        if u_str.is_empty() { return; }
+        let Some(w)=win.upgrade() else {return};
+        let ticket=w.get_skin_ticket().to_string();
+        if ticket.is_empty() || w.get_steal_is_loading() {return;}
+        let u_str=w.get_steal_preview_username().to_string();
+        w.set_steal_is_loading(true);
         rt_st_confirm.spawn(async move {
             if let Some(ref ag) = agent {
                 let res = ag.call::<serde_json::Value>("skin_steal", serde_json::json!({
-                    "username": u_str,
-                    "model": m_str
+                    "preview_id": ticket
                 })).await;
                 match res {
                     Ok(data) => {
@@ -4886,12 +4523,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         let u_display = u_str.clone();
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(w) = win_inner.upgrade() {
+                                if w.get_skin_ticket().as_str()!=ticket {return;}
+                                w.set_steal_is_loading(false);
                                 w.set_steal_modal_open(false);
                                 w.set_locker_model(s_model.into());
-                                w.set_toast_visible(true);
-                                w.set_toast_title("Skin Acquired".into());
-                                w.set_toast_detail(format!("Successfully applied skin for {} ✓", u_display).into());
-                                w.set_toast_status("completed".into());
                                 push_toast(&w, "skin-steal", "Skin Acquired", &format!("Successfully applied skin for {} ✓", u_display), "completed");
                             }
                         });
@@ -4901,7 +4536,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         let win_inner = win.clone();
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(w) = win_inner.upgrade() {
-                                w.set_steal_status_message(format!("Failed to save skin: {:?}", e).into());
+                                if w.get_skin_ticket().as_str()!=ticket {return;}
+                                w.set_steal_is_loading(false);
+                                push_toast(&w,"skin-apply","Skin import",&skin_error(e),"failed");
                             }
                         });
                     }
@@ -5070,7 +4707,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let win_weak_launch = main_window.as_weak();
     let agent_client_launch = agent_client.clone();
     let rt_launch = rt.clone();
-    main_window.on_launch_game(move |inst_id, version, loader| {
+    main_window.on_launch_game(move |inst_id, version, loader, server| {
+        let server_id = server.to_string();
         let inst_id_str = inst_id.to_string();
         let version_str = version.to_string();
         let loader_str = loader.to_string();
@@ -5084,23 +4722,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "Please add an account before launching Minecraft.",
                     "failed",
                 );
+                win.set_is_launching(false);
+                win.global::<Servers>().set_discovery_launch_name("".into());
                 win.set_add_account_modal_mode("select".into());
                 win.set_add_account_modal_open(true);
                 return;
             }
+            if server_id.starts_with("directory:") {
+                win.global::<Servers>().set_expanded(false);
+            } else if !server_id.is_empty() {
+                servers::state(&win, &server_id, "verifying", "");
+                win.global::<Servers>().invoke_operation("select".into(), server);
+            }
             win.set_is_launching(true);
             win.set_launch_progress(0.0);
             win.set_launch_log_text(format!("Resolving {} ({})...", version_str, if loader_str.is_empty() { "Vanilla" } else { &loader_str }).into());
-            let notif_id = format!("sess-{}", if !inst_id_str.is_empty() { &inst_id_str } else { &version_str });
-            push_or_update_notification(
-                &win,
-                &notif_id,
-                "Sessions",
-                &format!("Launch: {} ({})", version_str, if loader_str.is_empty() { "Vanilla" } else { &loader_str }),
-                "Game launch initiated",
-                "Just now",
-                false,
-            );
         }
 
         let agent = agent_client_launch.clone();
@@ -5108,20 +4744,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         rt_launch.spawn(async move {
             if let Some(ref agent) = agent {
                 let req = ipc::LaunchGameRequest {
+                    server_id: (!server_id.is_empty()).then(|| server_id.clone()),
                     version: version_str.clone(),
                     installation_id: if !inst_id_str.is_empty() { Some(inst_id_str.clone()) } else { None },
-                    instance_id: if !inst_id_str.is_empty() { Some(inst_id_str) } else { None },
+                    instance_id: if !inst_id_str.is_empty() { Some(inst_id_str.clone()) } else { None },
                     loader: if !loader_str.is_empty() { Some(loader_str) } else { None },
                     ..Default::default()
                 };
                 match agent.launch_game(req).await {
                     Ok(resp) => {
+                        if server_id.starts_with("directory:") {
+                            let _ = slint::invoke_from_event_loop(move || servers::discovery_launched(&server_id, &inst_id_str));
+                        }
                         println!("[NLC-Rust] Launch initiated: status={}, id={:?}", resp.status, resp.launch_id);
                     }
                     Err(err) => {
                         eprintln!("[NLC-Rust] Launch failed: {}", err);
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(w) = win_weak_inner.upgrade() {
+                                servers::state(&w, &server_id, "error", "");
+                                push_toast(&w, "launch-error", "Launch Failed", &err.to_string(), "failed");
                                 w.set_is_launching(false);
                             }
                         });
@@ -5131,6 +4773,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(w) = win_weak_inner.upgrade() {
                         w.set_is_launching(false);
+                        servers::state(&w, &server_id, "error", "");
+                        push_toast(&w, "launch-error", "Launch Failed", "Launcher agent unavailable.", "failed");
                     }
                 });
             }
@@ -5149,16 +4793,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             win.set_is_launching(true);
             win.set_launch_progress(0.0);
             win.set_launch_log_text(format!("Force updating {} ({})...", version_str, if loader_str.is_empty() { "Vanilla" } else { &loader_str }).into());
-            let notif_id = format!("sess-{}", if !inst_id_str.is_empty() { &inst_id_str } else { &version_str });
-            push_or_update_notification(
-                &win,
-                &notif_id,
-                "Sessions",
-                &format!("Force Update & Launch: {} ({})", version_str, if loader_str.is_empty() { "Vanilla" } else { &loader_str }),
-                "Clean reinstall and launch initiated",
-                "Just now",
-                false,
-            );
         }
 
         let agent = agent_client_force_launch.clone();
@@ -5205,7 +4839,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             win.set_is_launching(false);
             win.set_launch_progress(0.0);
             win.set_launch_log_text("Launch aborted by user".into());
-            win.set_toast_visible(false);
         }
         let agent = agent_client_cancel.clone();
         rt_cancel.spawn(async move {
@@ -5305,11 +4938,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let skin_state_acct_add = skin_state.clone();
     let rt_acct_add = rt.clone();
     main_window.on_create_account(move |account_name| {
-        let name_str = account_name.to_string();
+        let name_str = account_name.trim().to_owned();
         let win_val = win_weak_acct_add.clone();
         if let Err(err_msg) = validate_minecraft_username(&name_str) {
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(w) = win_val.upgrade() {
+                    w.set_add_account_is_busy(false);
                     w.set_add_account_error(err_msg.into());
                     push_toast(&w, "account-invalid", "Invalid Username", err_msg, "warning");
                 }
@@ -5334,8 +4968,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         let win_err = win_weak.clone();
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(w) = win_err.upgrade() {
+                                w.set_add_account_is_busy(false);
                                 w.set_add_account_error(err_str.clone().into());
-                                push_toast(&w, "account-error", "Account Error", &err_str, "warning");
                             }
                         });
                         return;
@@ -5346,7 +4980,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     id: target_uuid,
                     username: Some(name_str.clone()),
                 }).await;
-                refresh_accounts_roster(agent, win_weak.clone()).await;
+                load_accounts(agent, win_weak.clone(), false).await;
+                let done = win_weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(w) = done.upgrade() {
+                        w.set_add_account_is_busy(false);
+                        w.set_add_account_modal_open(false);
+                        w.set_offline_username("".into());
+                    }
+                });
+                refresh_locker_capes(agent, win_weak.clone()).await;
+                refresh_locker_presets(agent, win_weak.clone()).await;
+                refresh_wallpapers_roster(agent, win_weak.clone()).await;
 
                 if let Ok(skin_res) = agent.get_skin(ipc::GetSkinRequest::default()).await {
                     let new_model = skin_res.skin_model.clone().unwrap_or_else(|| "classic".to_string());
@@ -5365,15 +5010,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     trigger_skin_render(agent.clone(), win_weak.clone(), state).await;
                 }
 
-                let name_done = name_str.clone();
+            } else {
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(w) = win_weak.upgrade() {
-                        w.set_add_account_modal_open(false);
-                        w.set_offline_username("".into());
-                        if w.get_onboarding_wizard_open() {
-                            w.set_username(name_done.into());
-                            w.set_account_type("Offline".into());
-                        }
+                        w.set_add_account_is_busy(false);
+                        w.set_add_account_error("Account service unavailable.".into());
                     }
                 });
             }
@@ -5400,6 +5041,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent_client_ms = agent_client.clone();
     let rt_ms = rt.clone();
     main_window.on_start_microsoft_auth(move || {
+        if agent_client_ms.is_none() {
+            if let Some(w) = win_weak_ms.upgrade() {
+                w.set_ms_status("Error: Account service unavailable.".into());
+            }
+            return;
+        }
         println!("[NLC-Rust] Initiating Microsoft Device Code Flow");
         let win_weak = win_weak_ms.clone();
         let agent = agent_client_ms.clone();
@@ -5427,7 +5074,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         });
                     }
                     Err(e) => {
-                        let err_msg = format!("Failed to initiate login: {}", e);
+                        let err_msg = format!("Error: {}", e);
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(w) = win_weak.upgrade() {
                                 w.set_ms_status(err_msg.into());
@@ -5443,6 +5090,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent_client_ely = agent_client.clone();
     let rt_ely = rt.clone();
     main_window.on_login_elyby(move |username, password| {
+        if agent_client_ely.is_none() {
+            if let Some(w) = win_weak_ely.upgrade() {
+                w.set_add_account_is_busy(false);
+                w.set_add_account_error("Account service unavailable.".into());
+            }
+            return;
+        }
         let u_str = username.to_string();
         let p_str = password.to_string();
         println!("[NLC-Rust] Authenticating with Ely.by as: {}", u_str);
@@ -5470,24 +5124,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 }
                             });
                         } else {
-                            let req = ipc::SelectAccountRequest {
-                                username: Some(u_str.clone()),
-                                ..Default::default()
-                            };
-                            let _ = agent.select_account(req).await;
+                            // Ely.by returns the active profile, which can differ from the login email.
                             refresh_accounts_roster(agent, win_weak.clone()).await;
-                            let u_done = u_str.clone();
                             let _ = slint::invoke_from_event_loop(move || {
                                 if let Some(w) = win_weak.upgrade() {
                                     w.set_add_account_is_busy(false);
                                     w.set_add_account_modal_open(false);
                                     w.set_elyby_username("".into());
                                     w.set_elyby_password("".into());
-                                    if w.get_onboarding_wizard_open() && w.get_onboarding_wizard_step() == 1 {
-                                        w.set_onboarding_wizard_step(2);
-                                        w.set_username(u_done.into());
-                                        w.set_account_type("ely.by".into());
-                                    }
                                 }
                             });
                         }
@@ -5588,6 +5232,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let proj_root_save = project_root.clone();
     let rt_save = rt.clone();
     main_window.on_save_installation(move |data| {
+        let from_wizard = win_weak_save.upgrade().is_some_and(|w| w.global::<Servers>().get_step() == 1 && w.get_current_tab() == "Play");
         let id_str = data.id.to_string();
         println!("[NLC-Rust] Saving installation: id={}, name={}", id_str, data.name);
         let agent = agent_client_save.clone();
@@ -5634,8 +5279,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             let choice_items: Vec<InstallationChoice> = items.iter().map(map_installation_choice).collect();
                             w.set_installations(std::rc::Rc::new(slint::VecModel::from(slint_items)).into());
                             w.set_compatible_installations(std::rc::Rc::new(slint::VecModel::from(choice_items)).into());
+                            if w.get_current_tab()=="Friends" && !w.global::<Friends>().get_join_id().is_empty() {
+                                if let Ok(saved) = &save_res {
+                                    w.global::<Friends>().set_installation(saved.id.clone().into());
+                                }
+                            }
+                            if from_wizard && w.global::<Servers>().get_step() == 1 {
+                                match save_res {
+                                    Ok(saved) => w.global::<Servers>().set_installation_id(saved.id.into()),
+                                    Err(err) => push_toast(&w,"server-error","Server settings",&err.to_string(),"failed"),
+                                }
+                            }
                             if is_success {
-                                show_toast_notification(&w, &get_toast_tracker(), "inst-saved", "Installation Saved", "Your installation configuration has been saved.", "completed", 100.0, false, "");
+                                push_toast(&w, "inst-saved", "Installation Saved", "Your installation configuration has been saved.", "completed");
                             }
                         }
                     });
@@ -5651,6 +5307,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     main_window.on_delete_installation(move |id| {
         let id_str = id.to_string();
         println!("[NLC-Rust] Deleting installation: {}", id_str);
+        if let Some(win) = win_weak_del_inst.upgrade() {
+            let count = win.global::<Servers>().get_rows().iter()
+                .filter(|s| s.installation_id == id).count();
+            if count > 0 {
+                let confirmed = rfd::MessageDialog::new()
+                    .set_title("Delete installation?")
+                    .set_description(format!("{count} saved server(s) will need a new installation. Keep their settings and delete this installation?"))
+                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .show();
+                if confirmed != rfd::MessageDialogResult::Yes { return; }
+            }
+        }
         let agent = agent_client_del_inst.clone();
         let win_weak_inner = win_weak_del_inst.clone();
         let root_dir = proj_root_del_inst.clone();
@@ -5733,7 +5401,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(w) = win_weak_inner.upgrade() {
                             let slint_packs: Vec<ModpackData> = packs.iter().map(map_modpack).collect();
-                            sync_modrinth_destinations(&w, &slint_packs);
+                            sync_modrinth_destinations(&w, Some(&slint_packs));
                             w.set_modpacks(std::rc::Rc::new(slint::VecModel::from(slint_packs)).into());
                         }
                     });
@@ -5758,7 +5426,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(w) = win_weak_inner.upgrade() {
                             let slint_packs: Vec<ModpackData> = packs.iter().map(map_modpack).collect();
-                            sync_modrinth_destinations(&w, &slint_packs);
+                            sync_modrinth_destinations(&w, Some(&slint_packs));
                             w.set_modpacks(std::rc::Rc::new(slint::VecModel::from(slint_packs)).into());
                         }
                     });
@@ -5782,7 +5450,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(w) = win_weak_inner.upgrade() {
                             let slint_packs: Vec<ModpackData> = packs.iter().map(map_modpack).collect();
-                            sync_modrinth_destinations(&w, &slint_packs);
+                            sync_modrinth_destinations(&w, Some(&slint_packs));
                             w.set_modpacks(std::rc::Rc::new(slint::VecModel::from(slint_packs)).into());
                         }
                     });
@@ -5844,7 +5512,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(w) = win_weak_inner.upgrade() {
                             let slint_packs: Vec<ModpackData> = packs.iter().map(map_modpack).collect();
-                            sync_modrinth_destinations(&w, &slint_packs);
+                            sync_modrinth_destinations(&w, Some(&slint_packs));
                             w.set_modpacks(std::rc::Rc::new(slint::VecModel::from(slint_packs)).into());
                             w.set_modpack_import_zip_path("".into());
                         }
@@ -5904,7 +5572,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             }
                             if let Ok(packs) = mp_res {
                                 let slint_packs: Vec<ModpackData> = packs.iter().map(map_modpack).collect();
-                                sync_modrinth_destinations(&w, &slint_packs);
+                                sync_modrinth_destinations(&w, Some(&slint_packs));
                                 w.set_modpacks(std::rc::Rc::new(slint::VecModel::from(slint_packs)).into());
                             }
                         }
@@ -6079,7 +5747,7 @@ fn apply_mod_filter(
                                     let _ = slint::invoke_from_event_loop(move || {
                                         if let Some(w) = win_packs.upgrade() {
                                             let slint_packs: Vec<ModpackData> = packs.iter().map(map_modpack).collect();
-                                            sync_modrinth_destinations(&w, &slint_packs);
+                                            sync_modrinth_destinations(&w, Some(&slint_packs));
                                             w.set_modpacks(std::rc::Rc::new(slint::VecModel::from(slint_packs)).into());
                                         }
                                     });
@@ -6159,7 +5827,7 @@ fn apply_mod_filter(
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(w) = win_packs.upgrade() {
                                 let slint_packs: Vec<ModpackData> = packs.iter().map(map_modpack).collect();
-                                sync_modrinth_destinations(&w, &slint_packs);
+                                sync_modrinth_destinations(&w, Some(&slint_packs));
                                 w.set_modpacks(std::rc::Rc::new(slint::VecModel::from(slint_packs)).into());
                             }
                         });
@@ -6210,7 +5878,7 @@ fn apply_mod_filter(
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(w) = win_packs.upgrade() {
                                 let slint_packs: Vec<ModpackData> = packs.iter().map(map_modpack).collect();
-                                sync_modrinth_destinations(&w, &slint_packs);
+                                sync_modrinth_destinations(&w, Some(&slint_packs));
                                 w.set_modpacks(std::rc::Rc::new(slint::VecModel::from(slint_packs)).into());
                             }
                         });
@@ -6257,7 +5925,6 @@ fn apply_mod_filter(
                         "share_worlds" => w.set_share_worlds(val),
                         "share_mod_configs" => w.set_share_mod_configs(val),
                         "check_updates_startup" => w.set_check_updates_startup(val),
-                        "throttle_downloads" => w.set_throttle_downloads(val),
                         _ => {}
                     }
                 }
@@ -6306,12 +5973,24 @@ fn apply_mod_filter(
     main_window.on_setting_string_changed(move |key, val| {
         let k = key.to_string();
         let v = val.to_string();
+        if k == "gui_scale" {
+            if let Some(w) = win_weak_cfg_str.upgrade() {
+                window_preferences::save_scale(&w, &v);
+                apply_gui_scale_to_window(&w, ipc::parse_gui_scale(&v));
+            }
+            return;
+        }
         println!("[NLC-Rust] String setting changed: {} = {}", k, v);
         let agent = agent_client_cfg_str.clone();
         let win_weak = win_weak_cfg_str.clone();
         rt_cfg_str.spawn(async move {
             if let Some(ref agent) = agent {
-                let _ = agent.set_config(serde_json::json!({ &k: &v })).await;
+                let saved = agent.set_config(serde_json::json!({ &k: &v })).await;
+                if k == "launch_interface" && !matches!(saved, Ok(response) if response.success == Some(true)) {
+                    let _ = win_weak.upgrade_in_event_loop(|w| {
+                        push_toast(&w, "mode-save", "Launch Interface", "Unable to save the selected mode.", "failed");
+                    });
+                }
             }
             if k == "post_launch_action" {
                 let v_ui = v.clone();
@@ -6320,16 +5999,7 @@ fn apply_mod_filter(
                         w.set_post_launch_action(v_ui.into());
                     }
                 });
-            } else if k == "gui_scale" {
-                let v_ui = v.clone();
-                let factor = ipc::parse_gui_scale(&v);
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(w) = win_weak.upgrade() {
-                        w.set_gui_scale(v_ui.clone().into());
-                        apply_gui_scale_to_window(&w, factor);
-                        push_toast(&w, "gui-scale-changed", "GUI Scale Updated", &format!("Interface zoom set to {}", v_ui), "info");
-                    }
-                });
+
             } else if k == "discord_detail" || k == "rpc_detail_mode" {
                 let v_ui = v.clone();
                 let _ = slint::invoke_from_event_loop(move || {
@@ -6349,10 +6019,6 @@ fn apply_mod_filter(
                 }
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(w) = win_weak.upgrade() {
-                        w.set_toast_visible(true);
-                        w.set_toast_title("Offline Name Saved".into());
-                        w.set_toast_detail(format!("Fallback username set to {}", v).into());
-                        w.set_toast_status("completed".into());
                         push_toast(&w, "offline-name", "Offline Name Saved", &format!("Fallback username set to {}", v), "completed");
                     }
                 });
@@ -6402,8 +6068,6 @@ fn apply_mod_filter(
     // Keyboard zoom controls (Ctrl++, Ctrl+-, Ctrl+0)
     let setup_zoom = |direction: i32, is_reset: bool| {
         let win_weak_zoom = main_window.as_weak();
-        let agent_zoom = agent_client.clone();
-        let rt_zoom = rt.clone();
         move || {
             if let Some(win) = win_weak_zoom.upgrade() {
                 let current_scale = win.get_gui_scale();
@@ -6413,19 +6077,13 @@ fn apply_mod_filter(
                     ipc::cycle_gui_scale(current_scale.as_str(), direction)
                 };
                 if next_scale != current_scale.as_str() {
-                    let next_str = next_scale.to_string();
                     win.set_gui_scale(next_scale.into());
+                    window_preferences::save_scale(&win, next_scale);
                     let factor = ipc::parse_gui_scale(next_scale);
                     apply_gui_scale_to_window(&win, factor);
                     push_toast(&win, "gui-zoom", "GUI Scale", &format!("Zoom set to {}", next_scale), "info");
 
-                    let agent_c = agent_zoom.clone();
-                    let next_clone = next_str.clone();
-                    rt_zoom.spawn(async move {
-                        if let Some(ref agent) = agent_c {
-                            let _ = agent.set_config(serde_json::json!({ "gui_scale": next_clone })).await;
-                        }
-                    });
+
                 }
             }
         }
@@ -6456,10 +6114,6 @@ fn apply_mod_filter(
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(w) = win_weak.upgrade() {
                             w.set_java_executable(p_clone.into());
-                            w.set_toast_visible(true);
-                            w.set_toast_title("Java Executable Updated".into());
-                            w.set_toast_detail("New Java runtime configured ✓".into());
-                            w.set_toast_status("completed".into());
                             push_toast(&w, "java-update", "Java Executable Updated", "New Java runtime configured ✓", "completed");
                         }
                     });
@@ -6549,21 +6203,13 @@ fn apply_mod_filter(
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(w) = win_weak.upgrade() {
                         w.set_java_executable(jp_clone.into());
-                        w.set_toast_visible(true);
-                        w.set_toast_title("Java Auto-Detected".into());
-                        w.set_toast_detail(format!("Found Java runtime: {}", java_path).into());
-                        w.set_toast_status("completed".into());
                         push_toast(&w, "java-detect", "Java Auto-Detected", &format!("Found Java runtime: {}", java_path), "completed");
                     }
                 });
             } else {
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(w) = win_weak.upgrade() {
-                        w.set_toast_visible(true);
-                        w.set_toast_title("Java Detection Failed".into());
-                        w.set_toast_detail("No Java installations found. Please browse manually.".into());
-                        w.set_toast_status("error".into());
-                        show_toast_notification(&w, &get_toast_tracker(), "java-detect-fail", "Java Detection Failed", "No Java installations found. Please browse manually.", "error", 0.0, false, "No Java installations found. Please browse manually.");
+                        push_toast(&w, "java-detect-fail", "Java Detection Failed", "No Java installations found. Please browse manually.", "error");
                     }
                 });
             }
@@ -6587,10 +6233,6 @@ fn apply_mod_filter(
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(w) = win_weak.upgrade() {
                             w.set_minecraft_directory(p_clone.into());
-                            w.set_toast_visible(true);
-                            w.set_toast_title("Minecraft Directory Updated".into());
-                            w.set_toast_detail("Game data directory saved ✓".into());
-                            w.set_toast_status("completed".into());
                             push_toast(&w, "mc-dir", "Minecraft Directory Updated", "Game data directory saved ✓", "completed");
                         }
                     });
@@ -6690,14 +6332,12 @@ fn apply_mod_filter(
     // Select Addons Source Category
     main_window.on_select_addons_source({
         let state = state_addons_callbacks.clone();
-        let agent = agent_client_addons.clone();
         let win = win_weak_addons.clone();
         let root = root_dir_addons.clone();
         let rt = rt_addons.clone();
         move |src_val| {
             let src = src_val.to_string();
             let state = state.clone();
-            let agent = agent.clone();
             let win = win.clone();
             let root = root.clone();
 
@@ -6705,9 +6345,6 @@ fn apply_mod_filter(
                 {
                     let mut st = state.lock().await;
                     st.current_source = src.clone();
-                    if (src == "community" || src == "discover" || src == "modrinth") && st.community_addons.is_empty() {
-                        st.community_addons = fetch_community_addons_from_repo(agent.as_deref()).await;
-                    }
                 }
 
                 sync_addons_model_to_ui(win, state, &root).await;
@@ -6909,17 +6546,6 @@ fn apply_mod_filter(
                         }
                     });
                     return;
-                } else if addon_id == "server_quick_join" {
-                    let _ = slint::invoke_from_event_loop({
-                        let win = win.clone();
-                        move || {
-                            if let Some(w) = win.upgrade() {
-                                w.set_server_manager_open(true);
-                            }
-                        }
-                    });
-                    refresh_and_ping_saved_servers(agent.as_deref(), win.clone()).await;
-                    return;
                 }
 
                 // 3rd-party addon action
@@ -6972,324 +6598,74 @@ fn apply_mod_filter(
         }
     });
 
-    // Add Saved Server
-    main_window.on_add_saved_server({
-        let win_weak = win_weak_addons.clone();
-        let agent = agent_client_addons.clone();
-        let state = state_addons_callbacks.clone();
-        let root_dir = root_dir_addons.clone();
-        let rt = rt_addons.clone();
-        move |name_val, addr_val, port_val| {
-            let name = name_val.to_string();
-            let mut addr = addr_val.to_string();
-            let port_str = port_val.to_string();
-            let win = win_weak.clone();
-            let agent = agent.clone();
-            let state = state.clone();
-            let root = root_dir.clone();
-            rt.spawn(async move {
-                let mut port = 25565u16;
-                if let Ok(p) = port_str.trim().parse::<u16>() {
-                    port = p;
-                }
-                if addr.contains(':') && addr.matches(':').count() == 1 {
-                    let parts: Vec<&str> = addr.split(':').collect();
-                    if let Ok(p) = parts[1].parse::<u16>() {
-                        addr = parts[0].to_string();
-                        port = p;
-                    }
-                }
-                if let Some(ref a) = agent {
-                    match a.add_saved_server(&name, &addr, port).await {
-                        Ok(_) => {
-                            let _ = slint::invoke_from_event_loop({
-                                let win = win.clone();
-                                let s_name = if name.is_empty() { addr.clone() } else { name.clone() };
-                                move || {
-                                    if let Some(w) = win.upgrade() {
-                                        push_toast(&w, "server-added", "Server Saved", &format!("Added {} to quick join ✓", s_name), "completed");
-                                    }
-                                }
-                            });
-                            refresh_and_ping_saved_servers(Some(a), win.clone()).await;
-                            refresh_addons_roster(Some(a), win.clone(), state.clone(), &root).await;
-                        }
-                        Err(e) => {
-                            let _ = slint::invoke_from_event_loop({
-                                let win = win.clone();
-                                let err_str = e.to_string();
-                                move || {
-                                    if let Some(w) = win.upgrade() {
-                                        push_toast(&w, "server-err", "Server Save Failed", &err_str, "error");
-                                    }
-                                }
-                            });
-                        }
-                    }
-                }
-            });
-        }
-    });
-
-    // Delete Saved Server
-    main_window.on_delete_saved_server({
-        let win_weak = win_weak_addons.clone();
-        let agent = agent_client_addons.clone();
-        let state = state_addons_callbacks.clone();
-        let root_dir = root_dir_addons.clone();
-        let rt = rt_addons.clone();
-        move |server_id_val| {
-            let server_id = server_id_val.to_string();
-            let win = win_weak.clone();
-            let agent = agent.clone();
-            let state = state.clone();
-            let root = root_dir.clone();
-            rt.spawn(async move {
-                if let Some(ref a) = agent {
-                    if a.remove_saved_server(&server_id).await.is_ok() {
-                        let _ = slint::invoke_from_event_loop({
-                            let win = win.clone();
-                            move || {
-                                if let Some(w) = win.upgrade() {
-                                    push_toast(&w, "server-deleted", "Server Removed", "Server removed from quick join list ✓", "completed");
-                                }
-                            }
-                        });
-                        refresh_and_ping_saved_servers(Some(a), win.clone()).await;
-                        refresh_addons_roster(Some(a), win.clone(), state.clone(), &root).await;
-                    }
-                }
-            });
-        }
-    });
-
-    // Ping All Saved Servers
-    main_window.on_ping_all_servers({
-        let win_weak = win_weak_addons.clone();
-        let agent = agent_client_addons.clone();
-        let rt = rt_addons.clone();
-        move || {
-            let win = win_weak.clone();
-            let agent = agent.clone();
-            rt.spawn(async move {
-                refresh_and_ping_saved_servers(agent.as_deref(), win.clone()).await;
-            });
-        }
-    });
-
-    // Quick Join Server (Launch Game directly into server)
-    main_window.on_quick_join_server({
-        let win_weak = win_weak_addons.clone();
-        let agent = agent_client_addons.clone();
-        let rt = rt_addons.clone();
-        move |address_val, port_val| {
-            let address = address_val.to_string();
-            let port = port_val as u16;
-            let win = win_weak.clone();
-            let agent = agent.clone();
-            rt.spawn(async move {
-                let mut active_inst_id = String::new();
-                let mut active_ver = "latest-release".to_string();
-                let mut active_loader = "Vanilla".to_string();
-                let cfg_path = paths::get_config_path();
-                if let Ok(content) = std::fs::read_to_string(&cfg_path) {
-                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
-                        if let Some(id) = val.get("active_installation_id").and_then(|i| i.as_str()) {
-                            active_inst_id = id.to_string();
-                        }
-                        if let Some(insts) = val.get("installations").and_then(|i| i.as_array()) {
-                            for inst in insts {
-                                if inst.get("id").and_then(|i| i.as_str()) == Some(&active_inst_id) {
-                                    if let Some(v) = inst.get("version").and_then(|v| v.as_str()) {
-                                        active_ver = v.to_string();
-                                    }
-                                    if let Some(l) = inst.get("loader").and_then(|l| l.as_str()) {
-                                        active_loader = l.to_string();
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-
-                let _ = slint::invoke_from_event_loop({
-                    let win = win.clone();
-                    let addr = address.clone();
-                    move || {
-                        if let Some(w) = win.upgrade() {
-                            w.set_server_manager_open(false);
-                            w.set_is_launching(true);
-                            w.set_launch_progress(0.0);
-                            w.set_launch_log_text(format!("Connecting to {}:{}...", addr, port).into());
-                            push_toast(&w, "launch-progress", "Connecting to Server", &format!("Launching Minecraft to join {}:{}", addr, port), "normal");
-                        }
-                    }
-                });
-
-                if let Some(ref a) = agent {
-                    let req = ipc::LaunchGameRequest {
-                        version: active_ver,
-                        installation_id: if !active_inst_id.is_empty() { Some(active_inst_id.clone()) } else { None },
-                        instance_id: if !active_inst_id.is_empty() { Some(active_inst_id) } else { None },
-                        loader: if !active_loader.is_empty() { Some(active_loader) } else { None },
-                        server: Some(address.clone()),
-                        port: Some(port),
-                        ..Default::default()
-                    };
-                    if let Err(err) = a.launch_game(req).await {
-                        eprintln!("[NLC-Rust] Quick join launch failed: {}", err);
-                        let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(w) = win.upgrade() {
-                                w.set_is_launching(false);
-                                push_toast(&w, "launch-err", "Launch Failed", &err.to_string(), "error");
-                            }
-                        });
-                    }
-                }
-            });
-        }
-    });
 
     let win_weak_wizard = main_window.as_weak();
     main_window.on_replay_wizard(move || {
         println!("[NLC-Rust] Replaying onboarding setup wizard");
         if let Some(w) = win_weak_wizard.upgrade() {
+            w.set_onboarding_error("".into());
             w.set_onboarding_wizard_step(1);
             w.set_onboarding_wizard_open(true);
         }
     });
 
-    let agent_client_ob = agent_client.clone();
-    let win_weak_ob = main_window.as_weak();
-    let rt_ob = rt.clone();
-    main_window.on_complete_onboarding(move |username, ram_mb, theme_id| {
-        let u_str = username.to_string();
-        let t_str = theme_id.to_string();
-        let ram = ram_mb as u32;
-        println!("[NLC-Rust] Onboarding completed: user={}, ram={}MB, theme={}", u_str, ram, t_str);
-        let agent = agent_client_ob.clone();
-        let win_weak = win_weak_ob.clone();
-        rt_ob.spawn(async move {
-            if let Some(ref agent) = agent {
-                let _ = agent.set_config(serde_json::json!({
-                    "first_run_completed": true,
-                    "ram": ram,
-                    "theme_id": t_str,
-                    "theme": t_str,
-                })).await;
-                if !u_str.is_empty() && u_str != "Player" {
-                    let existing_accounts = agent.list_accounts().await.map(|a| a.accounts().to_vec()).unwrap_or_default();
-                    let already_has_user = existing_accounts.iter().any(|a| a.name().eq_ignore_ascii_case(&u_str));
-                    if !already_has_user {
-                        let _ = agent.add_offline_account(&u_str).await;
-                    }
-                    let _ = refresh_accounts_roster(agent, win_weak.clone()).await;
-                }
-            }
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(w) = win_weak.upgrade() {
-                    show_toast_notification(&w, &get_toast_tracker(), "onboarding-done", "Setup Completed", "Your preferences have been saved. Welcome to Ny-Luna Core!", "completed", 100.0, false, "");
-                }
-            });
-        });
+    // Preview only changes the palette. The saved settings remain the source of
+    // truth until the agent acknowledges one atomic configuration update.
+    let preview_window = main_window.as_weak();
+    main_window.on_preview_onboarding(move |theme, accent| {
+        if let Some(w) = preview_window.upgrade() {
+            apply_theme_palette(&w, &theme, Some(&accent));
+        }
     });
-
-    let agent_client_ob_full = agent_client.clone();
-    let win_weak_ob_full = main_window.as_weak();
-    let rt_ob_full = rt.clone();
-    let proj_root_ob_full = project_root.clone();
-    main_window.on_complete_onboarding_full(move |username, s_ldr, s_ver, ram_mb, post_launch, tray_on_close, theme_name, accent_hex, rpc_on, streamer_on| {
-        let u_str = username.to_string();
-        let ldr_str = s_ldr.to_string();
-        let ver_str = s_ver.to_string();
-        let ram = ram_mb as u32;
-        let post_str = post_launch.to_string();
-        let theme_str = theme_name.to_string();
-        let hex_str = accent_hex.to_string();
-        println!("[NLC-Rust] Full Onboarding completed: user={}, loader={}, ver={}, ram={}MB, post={}, tray_close={}, theme={}, hex={}, rpc={}, streamer={}",
-            u_str, ldr_str, ver_str, ram, post_str, tray_on_close, theme_str, hex_str, rpc_on, streamer_on);
-
-        let agent = agent_client_ob_full.clone();
-        let win_weak = win_weak_ob_full.clone();
-        let root_dir = proj_root_ob_full.clone();
-
-        // 1. Immediately apply theme & settings to UI
-        let win_weak_ui = win_weak.clone();
-        let theme_copy = theme_str.clone();
-        let hex_copy = hex_str.clone();
-        let post_copy = post_str.clone();
-        let _ = slint::invoke_from_event_loop(move || {
-            if let Some(w) = win_weak_ui.upgrade() {
-                w.set_selected_theme(theme_copy.clone().into());
-                w.set_custom_hex(hex_copy.clone().into());
-                w.set_post_launch_action(post_copy.into());
-                w.set_minimize_to_tray(tray_on_close);
-                w.set_discord_rpc(rpc_on);
-                w.set_streamer_privacy(streamer_on);
-                apply_theme_palette(&w, &theme_copy, Some(&hex_copy));
-            }
-        });
-
-        // 2. Persist configuration & create offline account / instance if needed
-        rt_ob_full.spawn(async move {
-            if let Some(ref agent) = agent {
-                let _ = agent.set_config(serde_json::json!({
+    let setup_agent = agent_client.clone();
+    let setup_window = main_window.as_weak();
+    let setup_runtime = rt.clone();
+    main_window.on_complete_onboarding(move |server, theme, accent, motion, performance| {
+        let Some(current) = setup_window.upgrade() else { return };
+        let previous_preset = current.get_low_memory();
+        let walking = current.get_enable_walking_mobs();
+        let agent = setup_agent.clone();
+        let window = setup_window.clone();
+        let theme = theme.to_string();
+        let accent = accent.to_string();
+        setup_runtime.spawn(async move {
+            let saved = if let Some(agent) = agent {
+                matches!(agent.set_config(serde_json::json!({
                     "first_run_completed": true,
-                    "ram": ram,
-                    "post_launch_action": post_str,
-                    "minimize_to_tray": tray_on_close,
-                    "theme_id": theme_str,
-                    "theme": theme_str,
-                    "custom_accent": hex_str,
-                    "rpc_enabled": rpc_on,
-                    "streamer_mode": streamer_on,
-                    "username": u_str,
-                    "default_offline_name": u_str,
-                })).await;
-
-                if !u_str.is_empty() && u_str != "Player" {
-                    let existing_accounts = agent.list_accounts().await.map(|a| a.accounts().to_vec()).unwrap_or_default();
-                    let already_has_user = existing_accounts.iter().any(|a| a.name().eq_ignore_ascii_case(&u_str));
-                    if !already_has_user {
-                        let _ = agent.add_offline_account(&u_str).await;
-                    }
-                    let _ = refresh_accounts_roster(agent, win_weak.clone()).await;
-                }
-
-                // Check or create starter instance
-                let inst_list = agent.list_instances().await.unwrap_or_default();
-                let target_name = format!("{} {}", ldr_str, ver_str);
-                let already_exists = inst_list.iter().any(|i| i.name.eq_ignore_ascii_case(&target_name) || (i.version == ver_str && i.loader.as_deref().unwrap_or("").eq_ignore_ascii_case(&ldr_str)));
-                if !already_exists && !ver_str.is_empty() {
-                    let new_id = format!("{}-{}", ldr_str.to_lowercase(), ver_str.replace('.', "-"));
-                    let payload = serde_json::json!({
-                        "id": new_id,
-                        "name": target_name,
-                        "version": ver_str,
-                        "loader": ldr_str.to_lowercase(),
-                    });
-                    let _ = agent.create_instance(payload).await;
-                }
-
-                if let Ok(items) = agent.list_instances().await {
-                    let win_weak_inner = win_weak.clone();
-                    let root_dir_clone = root_dir.clone();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(w) = win_weak_inner.upgrade() {
-                            let slint_items: Vec<InstallationData> = items.iter().map(|i| map_installation(i, &root_dir_clone)).collect();
-                            let choice_items: Vec<InstallationChoice> = items.iter().map(map_installation_choice).collect();
-                            w.set_installations(std::rc::Rc::new(slint::VecModel::from(slint_items)).into());
-                            w.set_compatible_installations(std::rc::Rc::new(slint::VecModel::from(choice_items)).into());
-                        }
-                    });
-                }
-            }
-
+                    "launch_interface": if server { "Server Mode" } else { "Classic Mode" },
+                    "theme_id": theme,
+                    "theme": theme,
+                    "custom_accent": accent,
+                    "custom_hex": accent,
+                    "animations_enabled": motion,
+                    "performance_preset": if performance { "performance" } else { "quality" },
+                    "enable_walking_mobs": if performance != previous_preset { !performance } else { walking },
+                })).await, Ok(response) if response.success == Some(true))
+            } else {
+                false
+            };
             let _ = slint::invoke_from_event_loop(move || {
-                if let Some(w) = win_weak.upgrade() {
-                    show_toast_notification(&w, &get_toast_tracker(), "onboarding-done", "Setup Completed", "Your preferences have been saved. Welcome to Ny-Luna Core!", "completed", 100.0, false, "");
+                let Some(w) = window.upgrade() else { return };
+                w.set_onboarding_saving(false);
+                if !saved {
+                    w.set_onboarding_error("Could not save setup. Check your profile and launcher folder, then try again.".into());
+                    return;
                 }
+                apply_theme_palette(&w, &theme, Some(&accent));
+                w.set_selected_theme(theme.into());
+                w.set_custom_hex(accent.into());
+                w.set_smooth_animations(motion);
+                w.global::<Theme>().set_smooth_animations(motion);
+                w.set_low_memory(performance);
+                if previous_preset != performance { w.set_enable_walking_mobs(!performance); }
+                w.set_preset_pending(performance != low_memory);
+                if performance != low_memory {
+                    push_toast(&w, "preset", "Performance preset", "Restart NLC to switch renderers.", "info");
+                }
+                w.set_server_mode(server);
+                w.set_current_tab("Play".into());
+                w.global::<Servers>().set_expanded(false);
+                w.set_onboarding_wizard_open(false);
             });
         });
     });
@@ -7303,6 +6679,10 @@ fn apply_mod_filter(
         let agent = agent_client_ref_sc.clone();
         let win_weak = win_weak_ref_sc.clone();
         let root_dir = proj_root_ref_sc.clone();
+        if let Some(w) = win_weak.upgrade() {
+            if w.get_loading_gallery() { return; }
+            w.set_loading_gallery(true);
+        }
         rt_ref_sc.spawn(async move {
             refresh_screenshots_gallery(agent.as_deref(), &root_dir, win_weak).await;
         });
@@ -7574,22 +6954,33 @@ fn apply_mod_filter(
     let agent_client_diag = agent_client.clone();
     let win_weak_diag = main_window.as_weak();
     let rt_diag = rt.clone();
+    let diag_window=main_window.as_weak();
+    let diag_agent=agent_client.clone();
+    let diag_rt=rt.clone();
+    main_window.global::<Updates>().on_probe(move || {
+        if let Some(agent)=diag_agent.clone() {
+            let win=diag_window.clone();
+            diag_rt.spawn(async move {
+                let report=agent.call::<serde_json::Value>("diagnostics_compatibility",serde_json::json!({})).await;
+                let _=win.upgrade_in_event_loop(move |w| {
+                    let text=report.ok().and_then(|v|v["summary"].as_str().map(str::to_owned)).unwrap_or_else(||"Diagnostics unavailable.".into());
+                    w.global::<Updates>().set_compatibility(text.into());
+                });
+            });
+        }
+    });
     main_window.on_export_diagnostics(move || {
         println!("[NLC-Rust] Exporting system diagnostics");
         let agent = agent_client_diag.clone();
         let win_weak = win_weak_diag.clone();
         rt_diag.spawn(async move {
             if let Some(ref agent) = agent {
-                if let Ok(sys_info) = agent.get_diagnostics_system_info().await {
+                if let Ok(sys_info) = agent.call::<serde_json::Value>("diagnostics_compatibility",serde_json::json!({})).await {
                     let dump = serde_json::to_string_pretty(&sys_info).unwrap_or_default();
-                    let _ = agent.copy_clipboard(&dump).await;
+                    let copied = agent.copy_clipboard(&dump).await.is_ok();
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(w) = win_weak.upgrade() {
-                            w.set_toast_visible(true);
-                            w.set_toast_title("Diagnostics Copied".into());
-                            w.set_toast_detail("System diagnostic data copied to clipboard ✓".into());
-                            w.set_toast_status("completed".into());
-                            push_toast(&w, "diag-copy", "Diagnostics Copied", "System diagnostic data copied to clipboard ✓", "completed");
+                            if copied {push_toast(&w,"diag-copy","Diagnostics copied","Sanitized report copied to clipboard.","completed");} else {push_toast(&w,"diag-copy","Clipboard unavailable","Check your desktop clipboard helper.","warning");}
                         }
                     });
                 }
@@ -7597,59 +6988,10 @@ fn apply_mod_filter(
         });
     });
 
-    let agent_client_chk_up = agent_client.clone();
-    let win_weak_chk_up = main_window.as_weak();
-    let rt_chk_up = rt.clone();
-    main_window.on_check_updates(move || {
-        println!("[NLC-Rust] Checking for updates...");
-        let win_weak = win_weak_chk_up.clone();
-        let agent = agent_client_chk_up.clone();
-        let _ = slint::invoke_from_event_loop({
-            let w_opt = win_weak.clone();
-            move || {
-                if let Some(w) = w_opt.upgrade() {
-                    w.set_is_checking_updates(true);
-                }
-            }
-        });
-        rt_chk_up.spawn(async move {
-            let mut is_update = false;
-            let mut latest_ver = String::from(env!("CARGO_PKG_VERSION"));
-            if let Some(ref a) = agent {
-                if let Ok(res) = a.call::<serde_json::Value>("system_check_updates", serde_json::json!({})).await {
-                    if let Some(up) = res.get("update_available").and_then(|v| v.as_bool()) {
-                        is_update = up;
-                    }
-                    if let Some(ver) = res.get("latest_version").and_then(|v| v.as_str()) {
-                        latest_ver = ver.to_string();
-                    }
-                }
-            }
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(w) = win_weak.upgrade() {
-                    w.set_is_checking_updates(false);
-                    w.set_toast_visible(true);
-                    if is_update {
-                        w.set_update_status_text(format!("Update Available: v{}", latest_ver).into());
-                        w.set_update_status_description(format!("New version v{} is available for download.", latest_ver).into());
-                        w.set_toast_title("Update Available!".into());
-                        w.set_toast_detail(format!("New version v{} is available.", latest_ver).into());
-                        w.set_toast_status("info".into());
-                        push_toast_with_action(&w, "updater", "Update Available!", &format!("New version v{} is available.", latest_ver), "info", "Update", true);
-                        push_or_update_notification(&w, "updater", "System", "Update Available!", &format!("New version v{} is available.", latest_ver), "Just now", false);
-                    } else {
-                        w.set_update_status_text(format!("Up to Date (v{})", latest_ver).into());
-                        w.set_update_status_description("All core modules and CDC patches up-to-date.".into());
-                        w.set_toast_title("Launcher is Up to Date".into());
-                        w.set_toast_detail(format!("Running latest version (v{}).", latest_ver).into());
-                        w.set_toast_status("completed".into());
-                        push_toast(&w, "updater", "Launcher is Up to Date", &format!("Running latest version (v{}).", latest_ver), "completed");
-                    }
-                }
-            });
-        });
-    });
-
+    let weak=main_window.as_weak();
+    main_window.on_check_updates(move||{if let Some(w)=weak.upgrade(){
+        w.global::<Updates>().invoke_command("check".into());
+    }});
     // 13. Wire Loader and Version Selection
     let agent_client_loader = agent_client.clone();
     let win_weak_loader = main_window.as_weak();
@@ -7686,6 +7028,11 @@ fn apply_mod_filter(
                             }
                             w.set_version_fetch_status(format!("Found {} {} versions", count, loader_str).into());
                         }
+                    });
+                } else {
+                    let _ = win_weak_inner.upgrade_in_event_loop(move |w| {
+                        w.set_version_fetch_status("Select loader to retry".into());
+                        push_toast(&w,"loader","Minecraft versions","Could not load versions.","failed");
                     });
                 }
             }
@@ -7730,7 +7077,11 @@ fn apply_mod_filter(
     let search_state_search = search_state.clone();
     let rt_mr_search = rt.clone();
     let root_dir_mr_search = project_root.clone();
+    let search_epoch = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let more_epoch = search_epoch.clone();
     main_window.on_modrinth_search(move |query, mode, loader, version, sort| {
+        let epoch = search_epoch.clone();
+        let generation = epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         let q = query.to_string();
         let m = mode.to_string();
         let l = loader.to_string();
@@ -7746,23 +7097,26 @@ fn apply_mod_filter(
             if let Some(ref agent) = agent {
                 {
                     let mut st = s_state.lock().await;
+                    if generation != epoch.load(std::sync::atomic::Ordering::SeqCst) { return; }
                     st.query = q.clone();
                     st.mode = m.clone();
                     st.loader = l.clone();
                     st.version = v.clone();
                     st.sort = s.clone();
                     st.offset = 0;
-                    st.has_more = true;
+                    st.has_more = false;
                     st.is_loading = true;
                 }
 
                 let _ = slint::invoke_from_event_loop({
+                    let epoch = epoch.clone();
                     let win = win_weak.clone();
                     move || {
+                        if generation != epoch.load(std::sync::atomic::Ordering::SeqCst) { return; }
                         if let Some(w) = win.upgrade() {
                             w.set_modrinth_is_loading(true);
                             w.set_modrinth_status_text("".into());
-                            w.set_modrinth_projects(std::rc::Rc::new(slint::VecModel::default()).into());
+                            w.set_modrinth_has_more(false);
                         }
                     }
                 });
@@ -7781,6 +7135,8 @@ fn apply_mod_filter(
                     offset: Some(0),
                 };
 
+                tokio::time::sleep(std::time::Duration::from_millis(90)).await;
+                if generation != epoch.load(std::sync::atomic::Ordering::SeqCst) { return; }
                 match agent.search_modrinth(req).await {
                     Ok(resp) => {
                         let hits: Vec<ipc::ModrinthHit> = resp.hits().to_vec();
@@ -7788,14 +7144,16 @@ fn apply_mod_filter(
                         let count = hits.len();
                         {
                             let mut st = s_state.lock().await;
+                    if generation != epoch.load(std::sync::atomic::Ordering::SeqCst) { return; }
                             st.offset = count as u32;
                             st.has_more = count >= 20;
                             st.is_loading = false;
                         }
                         let _ = slint::invoke_from_event_loop(move || {
+                            if generation != epoch.load(std::sync::atomic::Ordering::SeqCst) { return; }
                             if let Some(w) = win_weak.upgrade() {
                                 let cards: Vec<ModrinthProjectData> = hits.iter().map(|h| map_modrinth_hit(h, &default_type, &root_dir)).collect();
-                                w.set_modrinth_projects(std::rc::Rc::new(slint::VecModel::from(cards)).into());
+                                if !performance::mods_released(&w) { w.set_modrinth_projects(std::rc::Rc::new(slint::VecModel::from(cards)).into()); }
                                 w.set_modrinth_is_loading(false);
                                 w.set_modrinth_has_more(count >= 20);
                                 w.set_modrinth_status_text("".into());
@@ -7806,12 +7164,15 @@ fn apply_mod_filter(
                         let err_str = e.to_string();
                         {
                             let mut st = s_state.lock().await;
+                    if generation != epoch.load(std::sync::atomic::Ordering::SeqCst) { return; }
                             st.is_loading = false;
                         }
                         let _ = slint::invoke_from_event_loop(move || {
+                            if generation != epoch.load(std::sync::atomic::Ordering::SeqCst) { return; }
                             if let Some(w) = win_weak.upgrade() {
                                 w.set_modrinth_is_loading(false);
-                                w.set_modrinth_status_text(format!("Error: {}", err_str).into());
+                                w.set_modrinth_status_text("search-error".into());
+                                push_toast(&w,"mod-search","Modrinth search",&err_str,"failed");
                             }
                         });
                     }
@@ -7826,6 +7187,8 @@ fn apply_mod_filter(
     let rt_mr_more = rt.clone();
     let root_dir_mr_more = project_root.clone();
     main_window.on_modrinth_load_more(move || {
+        let epoch = more_epoch.clone();
+        let generation = epoch.load(std::sync::atomic::Ordering::SeqCst);
         let agent = agent_client_mr_more.clone();
         let win_weak = win_weak_mr_more.clone();
         let s_state = search_state_more.clone();
@@ -7834,6 +7197,7 @@ fn apply_mod_filter(
         rt_mr_more.spawn(async move {
             let (query, mode, loader, version, sort, offset) = {
                 let mut st = s_state.lock().await;
+                    if generation != epoch.load(std::sync::atomic::Ordering::SeqCst) { return; }
                 if st.is_loading || !st.has_more {
                     return;
                 }
@@ -7844,9 +7208,11 @@ fn apply_mod_filter(
             println!("[NLC-Rust] Loading more Modrinth items: offset={}", offset);
 
             let _ = slint::invoke_from_event_loop({
-                let win = win_weak.clone();
+                let epoch = epoch.clone();
+                    let win = win_weak.clone();
                 move || {
-                    if let Some(w) = win.upgrade() {
+                    if generation != epoch.load(std::sync::atomic::Ordering::SeqCst) { return; }
+                        if let Some(w) = win.upgrade() {
                         w.set_modrinth_is_loading(true);
                         w.set_modrinth_status_text("Loading more projects...".into());
                     }
@@ -7874,12 +7240,14 @@ fn apply_mod_filter(
                         let count = hits.len();
                         {
                             let mut st = s_state.lock().await;
+                    if generation != epoch.load(std::sync::atomic::Ordering::SeqCst) { return; }
                             st.offset += count as u32;
                             st.has_more = count >= 20;
                             st.is_loading = false;
                         }
                         let default_type = mode.clone();
                         let _ = slint::invoke_from_event_loop(move || {
+                            if generation != epoch.load(std::sync::atomic::Ordering::SeqCst) { return; }
                             if let Some(w) = win_weak.upgrade() {
                                 let current_model = w.get_modrinth_projects();
                                 let mut all_cards: Vec<ModrinthProjectData> = Vec::new();
@@ -7892,7 +7260,7 @@ fn apply_mod_filter(
                                     all_cards.push(map_modrinth_hit(h, &default_type, &root_dir));
                                 }
                                 let total = all_cards.len();
-                                w.set_modrinth_projects(std::rc::Rc::new(slint::VecModel::from(all_cards)).into());
+                                if !performance::mods_released(&w) { w.set_modrinth_projects(std::rc::Rc::new(slint::VecModel::from(all_cards)).into()); }
                                 w.set_modrinth_is_loading(false);
                                 w.set_modrinth_has_more(count >= 20);
                                 w.set_modrinth_status_text(format!("{} projects loaded", total).into());
@@ -7903,21 +7271,25 @@ fn apply_mod_filter(
                         let err_str = e.to_string();
                         {
                             let mut st = s_state.lock().await;
+                    if generation != epoch.load(std::sync::atomic::Ordering::SeqCst) { return; }
                             st.is_loading = false;
                         }
                         let _ = slint::invoke_from_event_loop(move || {
+                            if generation != epoch.load(std::sync::atomic::Ordering::SeqCst) { return; }
                             if let Some(w) = win_weak.upgrade() {
                                 w.set_modrinth_is_loading(false);
-                                w.set_modrinth_status_text(format!("Load more error: {}", err_str).into());
+                                push_toast(&w,"mod-search","Modrinth results",&err_str,"failed");
                             }
                         });
                     }
                 }
             } else {
                 let mut st = s_state.lock().await;
+                    if generation != epoch.load(std::sync::atomic::Ordering::SeqCst) { return; }
                 st.is_loading = false;
                 let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(w) = win_weak.upgrade() {
+                    if generation != epoch.load(std::sync::atomic::Ordering::SeqCst) { return; }
+                            if let Some(w) = win_weak.upgrade() {
                         w.set_modrinth_is_loading(false);
                     }
                 });
@@ -8027,6 +7399,10 @@ fn apply_mod_filter(
         println!("[NLC-Rust] Modrinth load versions requested on-demand for: {}", p_id);
         let agent = agent_client_mr_ver.clone();
         let win_weak = win_weak_mr_ver.clone();
+        if let Some(w) = win_weak.upgrade() {
+            if w.get_versions_pending() == project_id || agent.is_none() { return; }
+            w.set_versions_pending(project_id);
+        }
         rt_mr_ver.spawn(async move {
             if let Some(ref agent) = agent {
                 if let Ok(details) = agent.get_modrinth_project(&p_id).await {
@@ -8035,7 +7411,17 @@ fn apply_mod_filter(
                         .unwrap_or_default();
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(w) = win_weak.upgrade() {
+                            if w.get_versions_pending().as_str() != p_id.as_str() { return; }
+                            w.set_versions_pending("".into());
+                            if w.get_modrinth_details_id().as_str() != p_id.as_str() {return;}
                             w.set_modrinth_details_versions(std::rc::Rc::new(slint::VecModel::from(versions)).into());
+                        }
+                    });
+                } else {
+                    let _ = win_weak.upgrade_in_event_loop(move |w| {
+                        if w.get_versions_pending().as_str()==p_id.as_str() {
+                            w.set_versions_pending("".into());
+                            push_toast(&w,"versions","Modrinth","Could not load versions. Try again.","failed");
                         }
                     });
                 }
@@ -8052,32 +7438,8 @@ fn apply_mod_filter(
         let p_type = project_type.to_string();
         let target = target_dest.to_string();
 
-        let is_real_dest = if let Some(w) = win_weak_mr_inst.upgrade() {
-            let packs = w.get_modpacks();
-            let mut found = false;
-            for i in 0..packs.row_count() {
-                if let Some(mp) = packs.row_data(i) {
-                    if mp.name == target.as_str() || mp.id == target.as_str() {
-                        found = true;
-                        break;
-                    }
-                }
-            }
-            if !found {
-                let installs = w.get_installations();
-                for i in 0..installs.row_count() {
-                    if let Some(inst) = installs.row_data(i) {
-                        if inst.name == target.as_str() || inst.id == target.as_str() {
-                            found = true;
-                            break;
-                        }
-                    }
-                }
-            }
-            found
-        } else {
-            false
-        };
+        let is_real_dest = win_weak_mr_inst.upgrade().is_some_and(|w|
+            w.get_modrinth_destinations().iter().skip(2).any(|id| id.as_str() == target.as_str()));
 
         let share_rp = if let Some(w) = win_weak_mr_inst.upgrade() { w.get_share_resource_packs() } else { true };
         let share_sp = if let Some(w) = win_weak_mr_inst.upgrade() { w.get_share_shader_packs() } else { true };
@@ -8091,17 +7453,13 @@ fn apply_mod_filter(
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(w) = win.upgrade() {
                     let type_label = if p_type_cloned == "shader" { "shader pack" } else if p_type_cloned == "resourcepack" { "resource pack" } else { "mod" };
-                    w.set_toast_visible(true);
-                    w.set_toast_title("Destination Required".into());
-                    w.set_toast_detail(format!("Please select a target installation to install this {}.", type_label).into());
-                    w.set_toast_status("warning".into());
                     push_toast(&w, "dest-required", "Destination Required", &format!("Please select a target installation to install this {}.", type_label), "warning");
                 }
             });
             return;
         }
 
-        let final_target = if is_real_dest { target } else { "".to_string() };
+        let final_target = if is_real_dest && p_type != "modpack" { target } else { "".to_string() };
         let v_id = if version_id.is_empty() { None } else { Some(version_id.to_string()) };
         println!("[NLC-Rust] Modrinth install: id='{}', title='{}', type='{}', target='{}', ver='{:?}'", p_id, p_title, p_type, final_target, v_id);
 
@@ -8126,14 +7484,7 @@ fn apply_mod_filter(
                         if let Some(w) = win.upgrade() {
                             w.set_modrinth_status_text(format!("Installing {}...", title).into());
                             w.set_modrinth_details_install_status("installing".into());
-                            if !w.get_notifications_open() {
-                                w.set_toast_visible(true);
-                            }
-                            w.set_toast_title(title.clone().into());
-                            w.set_toast_detail("Starting download...".into());
-                            w.set_toast_progress(0.0);
-                            w.set_toast_status("normal".into());
-                            push_toast_with_progress(&w, &format!("dl-proj-{}", pid), &title, "Starting download...", "normal", 0.0, true, "");
+                            notices::download(&w, &format!("dl-proj-{}", pid), &title, "Starting download...", "normal", -1.0, "");
                         }
                     }
                 });
@@ -8146,13 +7497,14 @@ fn apply_mod_filter(
                             let _ = slint::invoke_from_event_loop(move || {
                                 if let Some(w) = win_weak_packs.upgrade() {
                                     let slint_packs: Vec<ModpackData> = packs.iter().map(map_modpack).collect();
-                                    sync_modrinth_destinations(&w, &slint_packs);
+                                    sync_modrinth_destinations(&w, Some(&slint_packs));
                                     w.set_modpacks(std::rc::Rc::new(slint::VecModel::from(slint_packs)).into());
                                 }
                             });
                         }
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(w) = win_weak.upgrade() {
+                                notices::finish_install(&w, &p_id, &display_title, None);
                                 w.set_modrinth_status_text(format!("Installed {} successfully! ✓", display_title).into());
                                 w.set_modrinth_details_install_status("installed".into());
                             }
@@ -8165,8 +7517,7 @@ fn apply_mod_filter(
                             if let Some(w) = win_weak.upgrade() {
                                 w.set_modrinth_status_text(format!("Install error: {}", err_msg).into());
                                 w.set_modrinth_details_install_status("idle".into());
-                                w.set_toast_status("error".into());
-                                w.set_toast_detail(err_msg.into());
+                                notices::finish_install(&w, &p_id, &display_title, Some(&err_msg));
                             }
                         });
                     }
@@ -8182,7 +7533,7 @@ fn apply_mod_filter(
         let p_id = project_id.to_string();
         let p_title = project_title.to_string();
         let p_type = project_type.to_string();
-        let target = target_instance.to_string();
+        let target = if p_type == "modpack" { String::new() } else { target_instance.to_string() };
         let ldr = loader.to_string();
         let v_id = if version_id.is_empty() { None } else { Some(version_id.to_string()) };
 
@@ -8208,14 +7559,7 @@ fn apply_mod_filter(
                         if let Some(w) = win.upgrade() {
                             w.set_modrinth_status_text(format!("Installing {} ({})...", title, loader_tag).into());
                             w.set_modrinth_details_install_status("installing".into());
-                            if !w.get_notifications_open() {
-                                w.set_toast_visible(true);
-                            }
-                            w.set_toast_title(title.clone().into());
-                            w.set_toast_detail(format!("Starting download ({})...", loader_tag).into());
-                            w.set_toast_progress(0.0);
-                            w.set_toast_status("normal".into());
-                            push_toast_with_progress(&w, &format!("dl-proj-{}", pid), &title, &format!("Starting download ({})...", loader_tag), "normal", 0.0, true, "");
+                            notices::download(&w, &format!("dl-proj-{}", pid), &title, &format!("Starting download ({})...", loader_tag), "normal", -1.0, "");
                         }
                     }
                 });
@@ -8228,13 +7572,14 @@ fn apply_mod_filter(
                             let _ = slint::invoke_from_event_loop(move || {
                                 if let Some(w) = win_weak_packs.upgrade() {
                                     let slint_packs: Vec<ModpackData> = packs.iter().map(map_modpack).collect();
-                                    sync_modrinth_destinations(&w, &slint_packs);
+                                    sync_modrinth_destinations(&w, Some(&slint_packs));
                                     w.set_modpacks(std::rc::Rc::new(slint::VecModel::from(slint_packs)).into());
                                 }
                             });
                         }
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(w) = win_weak.upgrade() {
+                                notices::finish_install(&w, &p_id, &display_title, None);
                                 w.set_modrinth_status_text(format!("Installed {} successfully! ✓", display_title).into());
                                 w.set_modrinth_details_install_status("installed".into());
                             }
@@ -8247,57 +7592,13 @@ fn apply_mod_filter(
                             if let Some(w) = win_weak.upgrade() {
                                 w.set_modrinth_status_text(format!("Install error: {}", err_msg).into());
                                 w.set_modrinth_details_install_status("idle".into());
-                                w.set_toast_status("error".into());
-                                w.set_toast_detail(err_msg.into());
+                                notices::finish_install(&w, &p_id, &display_title, Some(&err_msg));
                             }
                         });
                     }
                 }
             }
         });
-    });
-
-    // 15. Wire Notification Center Callbacks
-    let win_weak_notif_clear = main_window.as_weak();
-    main_window.on_clear_notifications(move || {
-        if let Some(w) = win_weak_notif_clear.upgrade() {
-            w.set_notifications(std::rc::Rc::new(slint::VecModel::default()).into());
-            w.set_active_downloads_count(0);
-            w.set_active_sessions_count(0);
-            w.set_unread_notifications(0);
-        }
-    });
-
-    let win_weak_notif_dismiss = main_window.as_weak();
-    main_window.on_dismiss_notification(move |target_id| {
-        if let Some(w) = win_weak_notif_dismiss.upgrade() {
-            let current = w.get_notifications();
-            let mut items: Vec<NotificationItemData> = Vec::new();
-            for i in 0..current.row_count() {
-                if let Some(item) = current.row_data(i) {
-                    if item.id != target_id {
-                        items.push(item);
-                    }
-                }
-            }
-            let mut dl_count = 0;
-            let mut sess_count = 0;
-            let mut unread = 0;
-            for item in &items {
-                if item.category == "Downloads" {
-                    dl_count += 1;
-                } else if item.category == "Sessions" {
-                    sess_count += 1;
-                }
-                if !item.is_read {
-                    unread += 1;
-                }
-            }
-            w.set_notifications(std::rc::Rc::new(slint::VecModel::from(items)).into());
-            w.set_active_downloads_count(dl_count);
-            w.set_active_sessions_count(sess_count);
-            w.set_unread_notifications(unread);
-        }
     });
 
     // 15b. Active Game Sessions Timer & Terminate Callback
@@ -8340,207 +7641,87 @@ fn apply_mod_filter(
         }
     });
 
-    // 15c. Stacked Notification Toasts Timer & Callbacks
-    let toast_timer = slint::Timer::default();
-    let win_weak_toast_timer = main_window.as_weak();
-    toast_timer.start(
-        slint::TimerMode::Repeated,
-        std::time::Duration::from_millis(100),
-        move || {
-            if let Some(win) = win_weak_toast_timer.upgrade() {
-                if let Ok(mut list) = get_toast_tracker().lock() {
-                    if list.is_empty() {
-                        return;
-                    }
-                    let mut changed = false;
-                    list.retain_mut(|t| {
-                        if !t.is_sticky && !t.is_paused {
-                            if t.remaining_ms <= 100 {
-                                changed = true;
-                                return false;
-                            } else {
-                                t.remaining_ms -= 100;
-                                t.timeout_fraction = t.remaining_ms as f32 / t.total_ms as f32;
-                                changed = true;
-                            }
-                        }
-                        true
-                    });
-                    if changed {
-                        sync_toasts_to_ui(&win, &list);
-                    }
-                }
-            }
-        },
-    );
-
-    let win_weak_dismiss_toast = main_window.as_weak();
-    main_window.on_dismiss_toast(move |id| {
-        let id_str = id.to_string();
-        if let Ok(mut dismissed) = get_dismissed_toast_ids().lock() {
-            dismissed.insert(id_str.clone());
-        }
-        if let Ok(mut list) = get_toast_tracker().lock() {
-            list.retain(|t| t.id != id_str);
-            if let Some(win) = win_weak_dismiss_toast.upgrade() {
-                sync_toasts_to_ui(&win, &list);
-            }
-        }
-    });
-
-    let win_weak_cancel_dl = main_window.as_weak();
-    let agent_client_cancel_dl = agent_client.clone();
-    let rt_cancel_dl = rt.clone();
+    let agent_cancel = agent_client.clone();
+    let rt_cancel = rt.clone();
     main_window.on_cancel_download(move |id| {
-        let id_str = id.to_string();
-        let target = id_str.strip_prefix("dl-proj-").or_else(|| id_str.strip_prefix("dl-task-")).unwrap_or(&id_str).to_string();
-        if let Ok(mut dismissed) = get_dismissed_toast_ids().lock() {
-            dismissed.insert(id_str.clone());
+        if let Some((target, _)) = notices::task(&id) {
+            let agent = agent_cancel.clone();
+            rt_cancel.spawn(async move {
+                if let Some(a) = agent { let _ = a.download_cancel(&target).await; }
+            });
         }
-        if let Ok(mut list) = get_toast_tracker().lock() {
-            list.retain(|t| t.id != id_str);
-            if let Some(w) = win_weak_cancel_dl.upgrade() {
-                sync_toasts_to_ui(&w, &list);
-            }
-        }
-        let agent = agent_client_cancel_dl.clone();
-        rt_cancel_dl.spawn(async move {
-            if let Some(ref a) = agent {
-                let _ = a.download_cancel(&target).await;
-            }
-        });
     });
 
-    let win_weak_pause_dl = main_window.as_weak();
-    let agent_client_pause_dl = agent_client.clone();
-    let rt_pause_dl = rt.clone();
+    let agent_pause = agent_client.clone();
+    let rt_pause = rt.clone();
     main_window.on_toggle_pause_download(move |id| {
-        let id_str = id.to_string();
-        let target = id_str.strip_prefix("dl-proj-").or_else(|| id_str.strip_prefix("dl-task-")).unwrap_or(&id_str).to_string();
-        let mut is_now_paused = false;
-        if let Ok(mut list) = get_toast_tracker().lock() {
-            if let Some(t) = list.iter_mut().find(|t| t.id == id_str) {
-                t.is_paused = !t.is_paused;
-                is_now_paused = t.is_paused;
-            }
-            if let Some(w) = win_weak_pause_dl.upgrade() {
-                sync_toasts_to_ui(&w, &list);
-            }
-        }
-        let agent = agent_client_pause_dl.clone();
-        rt_pause_dl.spawn(async move {
-            if let Some(ref a) = agent {
-                if is_now_paused {
-                    let _ = a.download_pause(&target).await;
-                } else {
-                    let _ = a.download_resume(&target).await;
-                }
-            }
-        });
-    });
-
-    let win_weak_copy_toast = main_window.as_weak();
-    let agent_client_copy_toast = agent_client.clone();
-    let rt_copy_toast = rt.clone();
-    main_window.on_copy_toast_error(move |err| {
-        let err_str = err.to_string();
-        let agent = agent_client_copy_toast.clone();
-        rt_copy_toast.spawn(async move {
-            if let Some(ref a) = agent {
-                let _ = a.copy_clipboard(&err_str).await;
-            }
-        });
-        if let Some(win) = win_weak_copy_toast.upgrade() {
-            push_toast(
-                &win,
-                "copy-feedback",
-                "Error Copied",
-                "Error details copied to clipboard ✓",
-                "completed",
-            );
-        }
-    });
-
-    main_window.on_pause_toast(move |id| {
-        let id_str = id.to_string();
-        if let Ok(mut list) = get_toast_tracker().lock() {
-            if let Some(t) = list.iter_mut().find(|t| t.id == id_str) {
-                t.is_paused = true;
-            }
-        }
-    });
-
-    main_window.on_resume_toast(move |id| {
-        let id_str = id.to_string();
-        if let Ok(mut list) = get_toast_tracker().lock() {
-            if let Some(t) = list.iter_mut().find(|t| t.id == id_str) {
-                t.is_paused = false;
-            }
-        }
-    });
-
-    let agent_client_toast_action = agent_client.clone();
-    let win_weak_toast_action = main_window.as_weak();
-    let rt_toast_action = rt.clone();
-    main_window.on_toast_action_clicked(move |id| {
-        let id_str = id.to_string();
-        println!("[NLC-Rust] Toast action clicked for id: {}", id_str);
-        if id_str == "updater" || id_str.starts_with("updater") {
-            let win_weak = win_weak_toast_action.clone();
-            let agent = agent_client_toast_action.clone();
-            rt_toast_action.spawn(async move {
-                let _ = slint::invoke_from_event_loop({
-                    let w_opt = win_weak.clone();
-                    move || {
-                        if let Some(w) = w_opt.upgrade() {
-                            push_toast(&w, "updater", "Updating Launcher", "Initiating launcher update...", "info");
-                        }
-                    }
-                });
-                if let Some(ref a) = agent {
-                    match a.call::<serde_json::Value>("system_apply_update", serde_json::json!({})).await {
-                        Ok(res) => {
-                            let msg = res.get("message").and_then(|v| v.as_str()).unwrap_or("Update process launched.").to_string();
-                            let is_browser = res.get("browser").and_then(|v| v.as_bool()).unwrap_or(false);
-                            let is_success = res.get("status").and_then(|v| v.as_str()).unwrap_or("success") == "success";
-                            let win_weak_res = win_weak.clone();
-                            let _ = slint::invoke_from_event_loop(move || {
-                                if let Some(w) = win_weak_res.upgrade() {
-                                    if is_success {
-                                        let title = if is_browser { "Download Page Opened" } else { "Update In Progress" };
-                                        push_toast(&w, "updater", title, &msg, "completed");
-                                    } else {
-                                        push_toast(&w, "updater", "Update Failed", &msg, "warning");
-                                    }
-                                }
-                            });
-                        }
-                        Err(e) => {
-                            let win_weak_err = win_weak.clone();
-                            let err_str = e.to_string();
-                            let _ = slint::invoke_from_event_loop(move || {
-                                if let Some(w) = win_weak_err.upgrade() {
-                                    push_toast(&w, "updater", "Update Failed", &err_str, "error");
-                                }
-                            });
-                        }
-                    }
+        if let Some((target, paused)) = notices::task(&id) {
+            let agent = agent_pause.clone();
+            rt_pause.spawn(async move {
+                if let Some(a) = agent {
+                    if paused { let _ = a.download_resume(&target).await; }
+                    else { let _ = a.download_pause(&target).await; }
                 }
             });
         }
     });
 
-    // 15d. Loading Spinner & Walking Mob Animation Controllers
-    let _animations = if let Some(anim_state) = animations::init_animations_state(&project_root) {
-        Some(animations::start_animation_controllers(&main_window, anim_state))
-    } else {
-        None
-    };
+    let weak_copy = main_window.as_weak();
+    let agent_copy = agent_client.clone();
+    let rt_copy = rt.clone();
+    main_window.on_copy_toast_error(move |err| {
+        let err = err.to_string();
+        let weak = weak_copy.clone();
+        let agent = agent_copy.clone();
+        rt_copy.spawn(async move {
+            if let Some(a) = agent {
+                let copied = a.copy_clipboard(&err).await.is_ok();
+                let _ = weak.upgrade_in_event_loop(move |w| {
+                    if copied { push_toast(&w, "copy-error", "Error copied", "Details copied to clipboard.", "completed"); }
+                    else { push_toast(&w, "copy-error", "Copy failed", "Clipboard unavailable.", "warning"); }
+                });
+            }
+        });
+    });
+
+
+    let win_weak_toast_action = main_window.as_weak();
+
+    main_window.on_toast_action_clicked(move |id| {
+        let id_str = id.to_string();
+        println!("[NLC-Rust] Toast action clicked for id: {}", id_str);
+        if let Some(peer)=id_str.strip_prefix("friend-chat-") {
+            if let Some(w)=win_weak_toast_action.upgrade(){
+                w.set_notifications_open(false);
+                let ui=w.global::<Social>();
+                ui.set_drawer(true);ui.set_active(false);
+                ui.invoke_open(peer.into());
+                w.invoke_dismiss_toast(id);
+            }
+            return;
+        }
+        if id_str.starts_with("friend-request-") {
+            if let Some(w) = win_weak_toast_action.upgrade() {
+                w.set_notifications_open(false);
+                w.set_current_tab("Friends".into());
+                w.global::<Friends>().set_tab("Requests".into());
+                w.global::<Friends>().invoke_filter("Requests".into(), "".into());
+                w.invoke_dismiss_toast(id);
+            }
+            return;
+        }
+        if id_str=="updater" {
+            if let Some(w)=win_weak_toast_action.upgrade(){
+                let ui=w.global::<Updates>();
+                if ui.get_phase()=="ready"{ui.invoke_command("install".into());}
+                else {w.set_current_settings_cat("Updates".into());w.set_current_tab("Settings".into());w.set_notifications_open(false);}
+            }
+        }
+    });
 
     // 16. Run Native GPU Window Event Loop (60/144Hz VSync atomic presentation)
-    println!("[NLC-Rust] Launching native 1:1 GPU window with zero-tear VSync...");
+    println!("[NLC-Rust] Starting launcher event loop");
     let _keep_tray = tray;
-    let _keep_animations = _animations;
     main_window.run()?;
 
     if let Some(ref agent) = agent_client {

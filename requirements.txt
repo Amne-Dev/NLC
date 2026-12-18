@@ -1,7 +1,18 @@
 minecraft-launcher-lib
 requests
 Pillow
+numpy
 cryptography
 pypresence
 skinpy
 pystray
+dnspython
+websocket-client>=1.8,<2
+keyring>=25,<27
+vodozemac==0.10.0
+sqlcipher3==0.6.5
+certifi
+urllib3>=2,<3
+SecretStorage>=3.3; sys_platform == "linux"
+nbtlib>=2,<3
+psutil>=6,<9

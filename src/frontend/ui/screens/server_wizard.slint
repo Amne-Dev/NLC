@@ -1,0 +1,200 @@
+import { Friends, ServerPrivacy } from "friends.slint";
+import { Theme } from "../theme.slint";
+import { PixelButton } from "../components.slint";
+import { Servers, ServerIcon, Label } from "server_state.slint";
+
+component Field inherits Rectangle {
+    in-out property <string> value;
+    callback edited();
+    height: 36px;
+    background: Theme.input-bg;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.border-hover;
+    input := TextInput {
+        x: 9px; width: parent.width - 18px; height: parent.height;
+        text <=> root.value;
+        single-line: true;
+        vertical-alignment: center;
+        font-size: 13px;
+        color: Theme.text-primary;
+        edited => { root.edited(); }
+    }
+    init => { input.focus(); }
+}
+
+component InstallationStep inherits VerticalLayout {
+    spacing: 8px;
+    if Servers.installation-id != "" && Servers.lookup(Servers.installations, Servers.installation-id) < 0: Label {
+        text: "Installation missing. Choose another to repair this server.";
+        color: Theme.warning; wrap: word-wrap;
+    }
+    if Servers.installations.length == 0: Label {
+        height: 24px;
+        text: "Create an installation to continue.";
+    }
+    list := Flickable {
+        vertical-stretch: 1;
+        content-width: self.width;
+        content-height: Servers.installations.length * 56px;
+        for item[i] in Servers.installations: Rectangle {
+            y: i * 56px; height: 50px; width: list.width;
+            background: item.id == Servers.installation-id ? Theme.accent-subtle : area.has-hover ? Theme.card-hover : Theme.input-bg;
+            border-width: 1px;
+            border-color: item.id == Servers.installation-id ? Theme.accent : Theme.border-hover;
+            HorizontalLayout {
+                padding: 8px; spacing: 10px;
+                Image { source: item.icon; width: 34px; image-fit: contain; image-rendering: pixelated; }
+                VerticalLayout {
+                    Label { text: Servers.installation-labels[i]; }
+                    Label {
+                        text: item.game-dir == "" ? "Default game folder" : item.game-dir;
+                        color: Theme.text-secondary; font-size: 11px;
+                    }
+                }
+            }
+            area := TouchArea { clicked => { Servers.installation-id = item.id; Servers.error = ""; } }
+        }
+    }
+    PixelButton { text: "Add New Installation"; clicked => { Servers.adding-installation = true; } }
+}
+
+component ConnectionStep inherits VerticalLayout {
+    alignment: center; spacing: 12px;
+    Label { text: "Server address"; }
+    Field {
+        value <=> Servers.address;
+        edited => {
+            Servers.cancel-test();
+            Servers.valid = false;
+            Servers.server-icon = "";
+            Servers.status = "";
+            Servers.error = "";
+        }
+    }
+    Label { text: "Domain or IP, optionally with a port. Use [IPv6]:port for IPv6."; color: Theme.text-secondary; wrap: word-wrap; }
+    PixelButton {
+        text: Servers.testing ? "Testing..." : "Test connection";
+        enabled: Servers.address != "" && !Servers.testing;
+        clicked => { Servers.check(false); }
+    }
+    Label { text: Servers.status; color: Servers.valid ? Theme.text-secondary : Theme.warning; wrap: word-wrap; }
+}
+
+component DetailsStep inherits VerticalLayout {
+    spacing: 10px; alignment: center;
+    Label { text: "Server name"; }
+    Field { value <=> Servers.name; edited => { Servers.error = ""; } }
+    HorizontalLayout {
+        spacing: 12px;
+        ServerIcon { width: 64px; height: 64px; custom: Servers.custom-icon; remote: Servers.server-icon; }
+        VerticalLayout {
+            spacing: 6px;
+            Label { text: "Drop a PNG, JPEG or WebP here"; color: Theme.text-secondary; }
+            HorizontalLayout {
+                spacing: 6px; alignment: start;
+                PixelButton { text: "Choose image"; enabled: !Servers.picking; clicked => { Servers.pick(); } }
+                if Servers.custom-icon != "": PixelButton {
+                    text: Servers.server-icon != "" ? "Restore server icon" : "Remove image";
+                    enabled: !Servers.picking;
+                    clicked => { Servers.custom-icon = ""; }
+                }
+            }
+        }
+    }
+    if Friends.tag!="": ServerPrivacy { address:Servers.address; }
+    Label { text: Servers.testing ? "Checking server icon..." : Servers.status; wrap: word-wrap; color: Theme.text-secondary; }
+}
+
+export component ServerWizard inherits Rectangle {
+    background: #000000aa;
+    private property <int> index: Servers.lookup(Servers.installations, Servers.installation-id);
+    private property <bool> editing: Servers.edit-id != "";
+    private property <bool> deleting;
+    TouchArea { scroll-event(event) => { return accept; } }
+    Rectangle {
+        width: min(550px, parent.width - 24px); height: min(420px, parent.height - 24px);
+        background: Theme.card-bg; border-width: 1px; border-color: Theme.border-hover;
+        VerticalLayout {
+            padding: 16px; spacing: 10px;
+            HorizontalLayout {
+                spacing: 6px;
+                Label { text: root.deleting ? "Delete server?" : root.editing ? "Server settings" : "Add Server"; font-size: 16px; horizontal-stretch: 1; }
+                if root.editing && !root.deleting: PixelButton {
+                    text: "Duplicate"; enabled: !Servers.busy;
+                    clicked => { Servers.operation("duplicate", Servers.edit-id); }
+                }
+                if root.editing && !root.deleting: PixelButton {
+                    text: "Delete"; danger: true; enabled: !Servers.busy;
+                    clicked => { root.deleting = true; }
+                }
+            }
+            if root.deleting: Label {
+                vertical-stretch: 1; wrap: word-wrap;
+                text: "Remove this server from NLC? Your installation, mods and worlds will stay on disk.";
+            }
+            if !root.deleting: HorizontalLayout {
+                height: 28px; spacing: 5px;
+                for title[i] in ["Installation", "Connection", "Details", "Finish"]: VerticalLayout {
+                    spacing: 6px;
+                    Rectangle { height: 3px; background: i < Servers.step ? Theme.accent : Theme.border-hover; }
+                    Label {
+                        text: title; font-size: 11px;
+                        color: i + 1 == Servers.step ? Theme.text-primary : i < Servers.step ? Theme.accent : Theme.text-secondary;
+                    }
+                }
+            }
+            if !root.deleting: Rectangle {
+                vertical-stretch: 1;
+                if Servers.step == 1: InstallationStep {}
+                if Servers.step == 2: ConnectionStep {}
+                if Servers.step == 3: DetailsStep {}
+                if Servers.step == 4: HorizontalLayout {
+                    spacing: 16px;
+                    VerticalLayout {
+                        alignment: center;
+                        ServerIcon { width: 64px; height: 64px; custom: Servers.custom-icon; remote: Servers.server-icon; }
+                    }
+                    VerticalLayout {
+                        alignment: center; spacing: 8px;
+                        Label { text: Servers.name; font-size: 16px; }
+                        Label { text: Servers.address; color: Theme.text-secondary; }
+                        Label { text: root.index < 0 ? "Missing installation" : Servers.installation-labels[root.index]; }
+                        Label { text: root.index < 0 ? "" : Servers.version(Servers.installations[root.index].version) + "   " + Servers.installations[root.index].loader; color: Theme.text-secondary; }
+                    }
+                }
+            }
+            if Servers.error != "": Label { max-height: 42px; text: Servers.error; color: Theme.warning; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 8px;
+                PixelButton {
+                    text: "Cancel"; enabled: !Servers.busy;
+                    clicked => { if root.deleting { root.deleting = false; } else { Servers.close(); } }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if !root.deleting && Servers.step > 1: PixelButton {
+                    text: "Back"; enabled: !Servers.busy && !Servers.picking;
+                    clicked => { Servers.step -= 1; Servers.error = ""; }
+                }
+                if root.deleting: PixelButton {
+                    text: "Delete server"; danger: true; enabled: !Servers.busy;
+                    clicked => { Servers.operation("delete", Servers.edit-id); }
+                }
+                if !root.deleting: PixelButton {
+                    text: Servers.step < 4 ? "Next" : root.editing ? "Save changes" : "Create Server";
+                    primary: true;
+                    enabled: root.index >= 0 && !Servers.busy && !Servers.picking
+                        && (Servers.step != 2 || (Servers.address != "" && !Servers.testing))
+                        && (Servers.step < 3 || Servers.name != "")
+                        && (Servers.step != 4 || (Servers.valid));
+                    clicked => {
+                        if Servers.step == 2 {
+                            if Servers.valid { Servers.step = 3; }
+                            else { Servers.check(true); }
+                        } else if Servers.step == 4 { Servers.operation("save", Servers.edit-id); }
+                        else { Servers.step += 1; }
+                    }
+                }
+            }
+        }
+    }
+}

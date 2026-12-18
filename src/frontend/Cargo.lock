@@ -2973,7 +2973,7 @@ dependencies = [
 
 [[package]]
 name = "nlc-ui"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "base64",
  "image",
@@ -4495,6 +4495,7 @@ dependencies = [
  "const-field-offset",
  "i-slint-backend-linuxkms",
  "i-slint-backend-selector",
+ "i-slint-backend-winit",
  "i-slint-common",
  "i-slint-core",
  "i-slint-core-macros",

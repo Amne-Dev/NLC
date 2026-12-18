@@ -1,0 +1,56 @@
+import { Theme } from "theme.slint";
+
+export global LoadingMotion {
+    in-out property <bool> enabled: true;
+    in-out property <bool> suspended;
+}
+
+// Mount only during an actual request. One pulse drives the entire visible group.
+export component Skeleton inherits Rectangle {
+    in property <int> columns: 1;
+    in property <length> tile-height: 80px;
+    in property <bool> gallery;
+    in property <bool> messages;
+    in property <bool> mask;
+    in property <bool> failed;
+    callback retry();
+    private property <bool> ready;
+    private property <bool> dim;
+    private property <bool> moving: self.ready && !self.failed && LoadingMotion.enabled && !LoadingMotion.suspended;
+    clip: true;
+    background: self.mask ? Theme.main-bg : transparent;
+    Timer { interval: 120ms; running: !root.ready; triggered => {root.ready = true;} }
+    Timer { interval: 800ms; running: root.moving; triggered => {root.dim = !root.dim;} }
+    if root.mask: TouchArea {}
+    if root.ready && !root.failed: Rectangle {
+        opacity: root.moving && root.dim ? 0.48 : 1;
+        animate opacity {duration: root.moving ? 800ms : 0ms; easing: ease-in-out;}
+        for i in max(0,ceil(root.height / root.tile-height)) * root.columns: Rectangle {
+            width: parent.width / root.columns - 8px;
+            height: root.tile-height - 8px;
+            x: mod(i,root.columns) * (self.width + 8px);
+            y: floor(i / root.columns) * root.tile-height;
+            background: Theme.card-bg;
+            border-color: Theme.border;
+            border-width: 1px;
+            if !root.messages: Rectangle {
+                x:10px; y:10px;
+                width:root.gallery ? parent.width - 20px : min(parent.height - 20px,parent.width * 0.23);
+                height:parent.height - 20px;
+                background:Theme.border;
+            }
+            if !root.gallery: Rectangle {
+                x:root.messages ? 12px : min(parent.height - 20px,parent.width * 0.23) + 22px;
+                width:parent.width - self.x - 10px;
+                Rectangle {x:0px;y:parent.height * 0.30;height:9px;width:mod(i,2)==0 ? parent.width * 0.49 : parent.width * 0.62;background:Theme.border-hover;}
+                Rectangle {x:0px;y:parent.height * 0.60;height:7px;width:mod(i,3)==0 ? parent.width * 0.78 : parent.width * 0.9;background:Theme.border;}
+            }
+        }
+    }
+    if root.failed: Rectangle {
+        width:150px; height:36px; x:(parent.width - self.width)/2; y:(parent.height - self.height)/2;
+        background:Theme.card-bg; border-color:Theme.accent; border-width:1px;
+        Text {text:"Retry loading";color:Theme.text-primary;horizontal-alignment:center;vertical-alignment:center;}
+        TouchArea {clicked=>{root.retry();}}
+    }
+}

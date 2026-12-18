@@ -1,13 +1,18 @@
+import { Skeleton, LoadingMotion } from "skeleton.slint";
+import {Social, SocialContact, SocialMessage, SocialChoice, ChatWorkspace, IdentityPicker} from "social.slint";
+import { FriendsScreen, Friends, FriendRow, ShareRule } from "screens/friends.slint";
 import { Theme } from "theme.slint";
 
 import { TitleBar } from "components.slint";
 
-import { Sidebar, AccountData } from "sidebar.slint";
+import { Sidebar, AccountData, ProfileMenu } from "sidebar.slint";
 
 import { BottomBar } from "bottom_bar.slint";
 
 import { NotificationDrawer, NotificationItemData } from "notifications.slint";
 
+import { Servers, ServerData } from "screens/server_state.slint";
+import { ServerHome } from "screens/server_home.slint";
 import { PlayScreen } from "screens/play.slint";
 
 import { ModpacksScreen, ModpackData, ModCardData, InstallationChoice } from "screens/modpacks.slint";
@@ -18,13 +23,13 @@ import { LockerScreen, SkinPresetData, CapeData, WallpaperData } from "screens/l
 
 import { InstallationsScreen, InstallationData } from "screens/installations.slint";
 
-import { AddonsScreen, AddonItemData, InstallationPlaytimeData, SavedServerData } from "screens/addons.slint";
+import { AddonsScreen, AddonItemData, InstallationPlaytimeData } from "screens/addons.slint";
 
-import { SettingsScreen } from "screens/settings.slint";
+import { SettingsScreen,Updates } from "screens/settings.slint";
 
 import { ScreenshotsScreen, ScreenshotCardData } from "screens/screenshots.slint";
 
-import { DownloadToast } from "toast.slint";
+
 
 import { AddAccountModal } from "add_account_modal.slint";
 import { OnboardingWizard } from "onboarding.slint";
@@ -33,11 +38,11 @@ import { StartupSplash } from "splash.slint";
 
 import { ActiveSessionsPanel, ActiveSessionData } from "active_sessions.slint";
 
-import { ToastContainer, ToastItemData } from "toast_stack.slint";
+import { ToastContainer } from "toast_stack.slint";
 
 
 
-export { Theme, AccountData, InstallationData, ModpackData, ModCardData, InstallationChoice, ModrinthProjectData, ModrinthVersionData, ModrinthGalleryItem, NotificationItemData, SkinPresetData, CapeData, WallpaperData, ScreenshotCardData, ActiveSessionData, ToastItemData, AddonItemData, InstallationPlaytimeData, SavedServerData }
+export { Updates, Social, SocialContact, SocialMessage, SocialChoice, Friends, FriendRow, ShareRule, Servers, ServerData, Theme, AccountData, InstallationData, ModpackData, ModCardData, InstallationChoice, ModrinthProjectData, ModrinthVersionData, ModrinthGalleryItem, NotificationItemData, SkinPresetData, CapeData, WallpaperData, ScreenshotCardData, ActiveSessionData, AddonItemData, InstallationPlaytimeData }
 
 
 
@@ -49,9 +54,9 @@ export component MainWindow inherits Window {
 
     in-out property <image> window-icon: root.icon;
 
-        
-    
-    
+
+
+
     min-width: 720px;
 
     min-height: 480px;
@@ -67,6 +72,33 @@ export component MainWindow inherits Window {
     no-frame: true;
 
 
+
+    in-out property <bool> server-mode: true;
+    function refresh-classic-selection() {
+        if root.installations.length > 0 {
+            let index = Servers.lookup(root.installations, root.selected-installation-id);
+            let item = root.installations[max(0, index)];
+            root.selected-installation-id = item.id;
+            root.selected-instance = item.name;
+            root.selected-version = item.version;
+            root.selected-loader = item.loader;
+            root.selected-instance-icon = item.icon;
+            root.selected-version-display = root.selected-loader + " " + Servers.version(root.selected-version);
+        }
+    }
+
+    changed installations => { root.refresh-classic-selection(); }
+    changed active-head-image => { Social.self-head=root.active-head-image; }
+    changed streamer-privacy => { Social.streamer=root.streamer-privacy; if Social.streamer {Social.route("redact","");} }
+    changed current-tab => {
+        if root.current-tab!="Friends" && Social.active && !Social.drawer { Social.close(); }
+        root.profile-open=false;root.notifications-open = false;
+        if root.current-tab == "Play" && !root.server-mode { root.refresh-classic-selection(); }
+        if root.current-tab != "Play" {
+            Servers.close();
+            Servers.expanded = false;
+        }
+    }
 
     // State properties
 
@@ -118,6 +150,30 @@ export component MainWindow inherits Window {
 
     // Loading Spinner & Walking Mob Animation Properties
 
+    callback spinner-changed(bool, bool);
+    callback walking-changed(bool);
+    callback startup-dismissed();
+    in property <bool> suspended-ui;
+    in-out property <string> versions-pending;
+    in-out property <bool> loading-packs;
+    in-out property <bool> loading-gallery;
+    in-out property <bool> loading-presets;
+    changed suspended-ui => {LoadingMotion.suspended = root.suspended-ui;}
+
+    out property <bool> spinner-visible: !root.suspended-ui && (root.startup-splash-active
+        || (root.current-tab == "Locker" && root.steal-is-loading));
+    private property <bool> walking-active: !root.suspended-ui && root.smooth-animations && root.enable-walking-mobs
+        && root.is-launching && !root.server-mode && root.current-tab == "Play" && !root.startup-splash-active;
+    changed spinner-visible => { root.spinner-changed(root.spinner-visible, root.smooth-animations); }
+    changed smooth-animations => { LoadingMotion.enabled = root.smooth-animations; root.spinner-changed(root.spinner-visible, root.smooth-animations); }
+    changed walking-active => { root.walking-changed(root.walking-active); }
+    changed startup-splash-active => {
+        if !root.startup-splash-active { root.startup-dismissed(); Friends.act("start","",""); }
+    }
+    changed startup-splash-ready => {
+        if root.startup-splash-ready && !root.smooth-animations { root.startup-splash-active = false; }
+    }
+
     in-out property <image> loading-spinner-frame;
 
     in-out property <bool> walking-mob-visible: false;
@@ -140,6 +196,8 @@ export component MainWindow inherits Window {
 
     in-out property <bool> show-launch-logs: true;
 
+    in-out property <bool> profile-open;
+    changed profile-open=>{if root.profile-open {root.notifications-open=false;if Social.drawer {Social.minimize();}key-handler.focus();}}
     in-out property <bool> notifications-open: false;
 
 
@@ -155,24 +213,37 @@ export component MainWindow inherits Window {
 
 
 
-    // Toast Notification with Radial Progress Bar
-
-    in-out property <bool> toast-visible: false;
-
-    in-out property <string> toast-title: "";
-
-    in-out property <string> toast-detail: "";
-
-    in-out property <float> toast-progress: 0.0;
-
-    in-out property <string> toast-status: "normal";
-
-
+    in-out property <int> notification-total;
+    in-out property <int> notification-sessions;
+    in-out property <string> notification-filter: "All";
+    out property <int> toast-limit: max(1, min(3, floor((root.height - 56px) / 104px)));
+    callback refresh-notices();
+    callback notice-seen(string);
+    changed toast-limit => { root.refresh-notices(); }
+    changed notifications-open => {
+        if root.notifications-open { if Social.drawer { Social.minimize(); } root.notification-filter = "All"; key-handler.focus(); }
+        root.refresh-notices();
+    }
+    function command(action: string, value: string) {
+        if action == "hide" { root.dismiss-toast(value); }
+        if action == "dismiss" { root.dismiss-notification(value); }
+        if action == "copy" { root.copy-toast-error(value); }
+        if action == "action" { root.toast-action-clicked(value); }
+        if action == "pause" { root.toggle-pause-download(value); }
+        if action == "cancel" { root.cancel-download(value); }
+        if action == "hover" { root.pause-toast(value); }
+        if action == "unhover" { root.resume-toast(value); }
+        if action == "read" { root.notice-seen(""); }
+        if action == "clear" { root.clear-notifications(); }
+        if action == "close" { root.notifications-open = false; }
+        if action == "filter" { root.notification-filter = value; root.refresh-notices(); }
+    }
 
     // Notifications Center Model
 
     in-out property <[NotificationItemData]> notifications: [];
 
+    in-out property <int> notification-friends;
     in-out property <int> unread-notifications: 0;
 
     in-out property <int> active-downloads-count: 0;
@@ -181,7 +252,7 @@ export component MainWindow inherits Window {
 
     in-out property <[ActiveSessionData]> active-sessions: [];
 
-    in-out property <[ToastItemData]> active-toasts: [];
+    in-out property <[NotificationItemData]> active-toasts: [];
 
     callback dismiss-toast(string);
 
@@ -209,7 +280,7 @@ export component MainWindow inherits Window {
     in-out property <bool> modpack-tutorial-open: false;
 
     // Updates section state
-    in-out property <string> update-status-text: "Up to Date";
+    in-out property <string> update-status-text: "Launcher updates";
     in-out property <string> update-status-description: "All core modules and CDC patches up-to-date.";
     in-out property <bool> is-checking-updates: false;
     in-out property <string> launcher-version: "4.0.6";
@@ -253,6 +324,12 @@ export component MainWindow inherits Window {
 
 
 
+    in-out property <string> skin-request;
+    in-out property <string> skin-ticket;
+    changed steal-username-input => {
+        root.skin-request="";root.skin-ticket="";
+        root.steal-has-preview=false;root.steal-is-loading=false;
+    }
     // Steal Skin Modal State
 
     in-out property <bool> steal-modal-open: false;
@@ -299,12 +376,6 @@ export component MainWindow inherits Window {
 
     in-out property <bool> has-top-inst-2: false;
 
-    in-out property <bool> server-manager-open: false;
-
-    in-out property <[SavedServerData]> saved-servers: [];
-
-    in-out property <bool> is-pinging-servers: false;
-
     in-out property <string> post-launch-action: "Minimise to tray";
 
     in-out property <bool> close-on-launch: true;
@@ -317,6 +388,12 @@ export component MainWindow inherits Window {
 
     in-out property <bool> smooth-animations: true;
 
+    in-out property <bool> low-memory;
+    in-out property <bool> preset-pending;
+    in-out property <bool> preset-busy;
+    in-out property <bool> renderer-override;
+    callback choose-preset(bool);
+    callback restart-preset();
     in-out property <bool> enable-walking-mobs: true;
 
     in-out property <string> selected-theme: "Dark Slate";
@@ -347,9 +424,7 @@ export component MainWindow inherits Window {
 
     in-out property <int> max-mod-downloads: 3;
 
-    in-out property <bool> throttle-downloads: false;
-
-    in-out property <int> max-download-speed-kb: 2048;
+    in-out property <int> max-download-speed-kb: 0;
 
     in-out property <bool> check-updates-startup: true;
 
@@ -381,7 +456,7 @@ export component MainWindow inherits Window {
 
     // Dynamic installations and modpack models
 
-    in-out property <[InstallationData]> installations: [];
+    in-out property <[InstallationData]> installations <=> Servers.installations;
 
     in-out property <[ModpackData]> modpacks: [];
 
@@ -443,6 +518,7 @@ export component MainWindow inherits Window {
 
     in-out property <string> modrinth-selected-destination: "None";
 
+    in-out property <[string]> modrinth-destination-labels: ["None"];
     in-out property <[string]> modrinth-destinations: ["None"];
 
     in-out property <string> modrinth-selected-version: "All";
@@ -505,7 +581,7 @@ export component MainWindow inherits Window {
 
     // Callbacks to Rust backend
 
-    callback launch-game(string, string, string);
+    callback launch-game(string, string, string, string);
 
     callback force-update-and-play-game(string, string, string);
 
@@ -607,19 +683,16 @@ export component MainWindow inherits Window {
 
     callback submit-addon-pr();
 
-    callback add-saved-server(string, string, string);
-
-    callback delete-saved-server(string);
-
-    callback ping-all-servers();
-
-    callback quick-join-server(string, int);
-
     callback replay-wizard();
-    callback complete-onboarding(string, int, string);
-    callback complete-onboarding-full(string, string, string, int, string, bool, string, string, bool, bool);
+    callback complete-onboarding(bool, string, string, bool, bool);
+    callback preview-onboarding(string, string);
+    in-out property <bool> onboarding-saving: false;
+    in-out property <string> onboarding-error: "";
 
     callback refresh-screenshots();
+    callback request-previews(int,int);
+    in-out property <int> gallery-revision;
+    callback full-screenshot(string) -> image;
 
     callback loader-changed(string);
 
@@ -731,7 +804,10 @@ export component MainWindow inherits Window {
 
     key-handler := FocusScope {
         key-pressed(event) => {
-            if (event.modifiers.control && (event.text == "=" || event.text == "+")) {
+            if event.text==Key.Escape && root.profile-open {root.profile-open=false;accept}
+            else if event.text == Key.Escape && Social.drawer {Social.minimize();accept}
+            else if event.text == Key.Escape && root.notifications-open { root.notifications-open = false; accept }
+            else if (event.modifiers.control && (event.text == "=" || event.text == "+")) {
                 root.zoom-in();
                 accept
             } else if (event.modifiers.control && (event.text == "-" || event.text == "_")) {
@@ -768,6 +844,7 @@ export component MainWindow inherits Window {
 
         // 1:1 Dynamic 240px Sidebar (Stretches 100% of content-container height to bottom)
         Sidebar {
+            account-drawer-open <=> root.profile-open;
             x: 0px;
             y: 0px;
             width: 240px;
@@ -799,6 +876,7 @@ export component MainWindow inherits Window {
                 active-head-image <=> root.active-head-image;
 
                 notifications-open <=> root.notifications-open;
+                unread: root.unread-notifications;
 
                 smooth-animations <=> root.smooth-animations;
 
@@ -832,7 +910,6 @@ export component MainWindow inherits Window {
 
                             root.modrinth-is-loading = true;
 
-                            root.modrinth-projects = [];
 
                             root.modrinth-status-text = "";
 
@@ -848,6 +925,7 @@ export component MainWindow inherits Window {
 
                 select-modrinth(mode) => {
 
+                    if root.current-modrinth-mode != mode {root.modrinth-projects = [];}
                     root.current-modrinth-mode = mode;
 
                     root.current-tab = "Mods";
@@ -856,7 +934,6 @@ export component MainWindow inherits Window {
 
                     root.modrinth-is-loading = true;
 
-                    root.modrinth-projects = [];
 
                     root.modrinth-status-text = "";
 
@@ -930,11 +1007,7 @@ export component MainWindow inherits Window {
 
                             root.notifications-open = !root.notifications-open;
 
-                            if (root.notifications-open) {
 
-                                root.toast-visible = false;
-
-                            }
 
                             root.open-dock(item);
 
@@ -981,7 +1054,7 @@ export component MainWindow inherits Window {
             x: 240px;
             y: 0px;
             width: parent.width - 240px;
-            height: parent.height;
+            height: parent.height - (root.show-chat-bar && root.chat-bottom == 0px ? 32px : 0px);
             clip: true;
 
             // Screen Views Container (Consumes full height minus 80px BottomBar on Play tab, full height on other tabs)
@@ -989,12 +1062,13 @@ export component MainWindow inherits Window {
                 x: 0px;
                 y: 0px;
                 width: parent.width;
-                height: root.current-tab == "Play" ? parent.height - 80px : parent.height;
+                height: root.chat-bottom > 0px ? parent.height - root.chat-bottom - (root.show-chat-bar ? 32px : 0px) : parent.height;
                 clip: true;
 
 
 
-                        if root.current-tab == "Play": PlayScreen {
+                        if root.current-tab == "Play" && !root.suspended-ui && !Servers.adding-installation: PlayScreen {
+                            expanded: root.server-mode && Servers.expanded;
 
                             width: parent.width;
 
@@ -1008,7 +1082,16 @@ export component MainWindow inherits Window {
 
 
 
-                        if root.current-tab == "Installations": InstallationsScreen {
+                        if root.current-tab == "Play" && root.server-mode && !Servers.adding-installation: ServerHome {
+                            ready: !root.startup-splash-active;
+                            launching: root.is-launching;
+                            launch-progress: root.launch-progress;
+                            cancel-launch => {root.cancel-launch();}
+                        }
+
+                        if root.current-tab == "Installations" || Servers.adding-installation: InstallationsScreen {
+                            create-for-server: Servers.adding-installation;
+                            return-to-server => { Servers.adding-installation = false; }
 
                             width: parent.width;
 
@@ -1033,7 +1116,7 @@ export component MainWindow inherits Window {
 
                             version-fetch-status <=> root.version-fetch-status;
 
-                            launch(id) => { root.launch-game(id, "", ""); }
+                            launch(id) => { root.launch-game(id, "", "", ""); }
 
                             open-folder(id) => { root.open-folder(id); }
 
@@ -1132,7 +1215,7 @@ export component MainWindow inherits Window {
                             confirm-import(zip, key) => { root.import-curseforge-modpack(zip, key); }
 
                             browse-curseforge-zip => { root.browse-curseforge-zip(); }
-                            launch-modpack(pack-id) => { root.launch-game(pack-id, "", ""); }
+                            launch-modpack(pack-id) => { root.launch-game(pack-id, "", "", ""); }
 
                         }
 
@@ -1153,6 +1236,7 @@ export component MainWindow inherits Window {
                             selected-destination <=> root.modrinth-selected-destination;
 
                             destination-options <=> root.modrinth-destinations;
+                            destination-labels: root.modrinth-destination-labels;
 
                             selected-version <=> root.modrinth-selected-version;
 
@@ -1198,6 +1282,7 @@ export component MainWindow inherits Window {
 
                             details-loaders <=> root.modrinth-details-loaders;
 
+                            versions-pending:root.versions-pending;
                             details-versions <=> root.modrinth-details-versions;
 
                             details-gallery <=> root.modrinth-details-gallery;
@@ -1240,6 +1325,7 @@ export component MainWindow inherits Window {
 
                             select-mode(mode) => {
 
+                                if root.current-modrinth-mode != mode {root.modrinth-projects = [];}
                                 root.current-modrinth-mode = mode;
 
                                 root.modrinth-view-mode = "browse";
@@ -1263,6 +1349,7 @@ export component MainWindow inherits Window {
 
 
                         if root.current-tab == "Locker": LockerScreen {
+                            suspended:root.suspended-ui;
 
                             width: parent.width;
 
@@ -1446,41 +1533,18 @@ export component MainWindow inherits Window {
 
                             reset-stats => { root.reset-addons-stats(); }
 
-                            server-manager-open <=> root.server-manager-open;
-
-                            saved-servers <=> root.saved-servers;
-
-                            is-pinging-servers <=> root.is-pinging-servers;
-
-                            add-saved-server(name, addr, port) => {
-
-                                root.add-saved-server(name, addr, port);
-
-                            }
-
-                            delete-saved-server(id) => {
-
-                                root.delete-saved-server(id);
-
-                            }
-
-                            ping-all-servers => {
-
-                                root.ping-all-servers();
-
-                            }
-
-                            quick-join-server(addr, port) => {
-
-                                root.quick-join-server(addr, port);
-
-                            }
-
                         }
 
 
 
-                        if root.current-tab == "Settings": SettingsScreen {
+                        if root.current-tab=="Friends" && Social.active: ChatWorkspace {height:parent.height;width:parent.width;}
+                        if (root.current-tab=="Friends" && !Social.active) || (root.current-tab=="Settings" && root.current-settings-cat=="Friends & Privacy"): FriendsScreen {
+                            username:root.username; privacy:root.current-tab=="Settings"; streamer:root.streamer-privacy;
+                            create => { Servers.adding-installation=true; }
+                            visible:!Servers.adding-installation;
+                        }
+                        if root.current-tab == "Settings" && root.current-settings-cat!="Friends & Privacy": SettingsScreen {
+                            server-mode <=> root.server-mode;
                             launcher-logo: root.launcher-logo;
 
                             width: parent.width;
@@ -1504,6 +1568,13 @@ export component MainWindow inherits Window {
                             smooth-animations <=> root.smooth-animations;
 
                             enable-walking-mobs <=> root.enable-walking-mobs;
+                            low-memory: root.low-memory;
+                            preset-pending: root.preset-pending;
+                            preset-busy: root.preset-busy;
+                            renderer-override: root.renderer-override;
+                            choose-preset(low) => {root.choose-preset(low);}
+                            choose-later => {root.preset-pending = false;}
+                            restart-preset => {root.restart-preset();}
 
                             selected-theme <=> root.selected-theme;
 
@@ -1532,8 +1603,6 @@ export component MainWindow inherits Window {
                             max-modpack-downloads <=> root.max-modpack-downloads;
 
                             max-mod-downloads <=> root.max-mod-downloads;
-
-                            throttle-downloads <=> root.throttle-downloads;
 
                             max-download-speed-kb <=> root.max-download-speed-kb;
 
@@ -1640,6 +1709,10 @@ export component MainWindow inherits Window {
 
 
                         if root.current-tab == "Screenshots": ScreenshotsScreen {
+                            economical:root.low-memory;
+                            revision:root.suspended-ui ? -1 : root.gallery-revision;
+                            request-previews(start,end)=>{root.request-previews(start,end);}
+                            full-screenshot(path) => {return root.full-screenshot(path);}
 
                             width: parent.width;
 
@@ -1656,13 +1729,22 @@ export component MainWindow inherits Window {
                             delete-screenshot(id) => { root.delete-screenshot(id); }
 
                         }
+                        if !root.suspended-ui && ((root.current-tab=="Screenshots" && root.loading-gallery && root.screenshots.length==0)
+                           || (root.current-tab=="Modpacks" && root.loading-packs && root.modpacks.length==0)
+                           || (root.current-tab=="Locker" && root.loading-presets && root.locker-presets.length==0)): Skeleton {
+                            x:18px;y:92px;width:parent.width - 36px;height:max(0px,parent.height - 106px);
+                            mask:true;gallery:root.current-tab!="Modpacks";
+                            columns:self.gallery?max(1,floor(self.width / 220px)):1;
+                            tile-height:self.gallery?148px:94px;
+                        }
+
 
                     }
 
 
 
             // --- 80px Bottom Launch Bar (EXCLUSIVE TO PLAY HERO TAB, DOCKED WITHIN RIGHT PANE) ---
-            if root.current-tab == "Play": BottomBar {
+            if root.current-tab == "Play" && !root.server-mode: BottomBar {
                 x: 0px;
                 y: parent.height - 80px;
                 width: parent.width;
@@ -1687,7 +1769,7 @@ export component MainWindow inherits Window {
 
                 play-clicked => {
                     root.is-launching = true;
-                    root.launch-game(root.selected-installation-id, root.selected-version, root.selected-loader);
+                    root.launch-game(root.selected-installation-id, root.selected-version, root.selected-loader, "");
                 }
 
                 force-update-and-play => {
@@ -1707,7 +1789,7 @@ export component MainWindow inherits Window {
             }
 
             // --- Floating Walking Mob Layer (runs across top of 80px bottom bar, clips behind sidebar) ---
-            if root.current-tab == "Play" && root.walking-mob-visible: Image {
+            if root.current-tab == "Play" && !root.server-mode && root.walking-mob-visible: Image {
                 x: root.walking-mob-x;
                 y: parent.height - 80px - self.height + (root.walking-mob-is-flying ? -8px : 1px);
                 width: root.walking-mob-width;
@@ -1723,115 +1805,111 @@ export component MainWindow inherits Window {
 
 
 
-    // --- Slide-over Notification Drawer Overlay (320px wide, right-anchored) ---
-
-    if root.notifications-open: NotificationDrawer {
-
-        x: 0px;
-
-        y: 0px;
-
-        width: root.width;
-
-        height: root.height;
-
-        items <=> root.notifications;
-
-        active-count: root.notifications.length;
-
-        active-downloads: root.active-downloads-count;
-
-        active-sessions: root.active-sessions-count;
-
-        unread-count: root.unread-notifications;
-
-        close => { root.notifications-open = false; }
-
-        clear-all => { root.clear-notifications(); }
-
-        dismiss-item(id) => { root.dismiss-notification(id); }
-
+    private property <bool> show-chat-bar: Social.self-tag!="" && !Social.active && !root.startup-splash-active && !root.onboarding-wizard-open && !root.add-account-modal-open && Servers.step==0 && !(root.server-mode && Servers.expanded && (Servers.discovery-consent=="prompt" || Servers.discovery-choosing!=""));
+    private property <float> chat-progress:Social.drawer?1:0;
+    animate chat-progress {duration:root.smooth-animations?180ms:0ms;easing:ease-out;}
+    if Social.drawer: TouchArea {
+        x:Theme.sidebar-width;y:32px;width:root.width - self.x;height:root.height - 32px;
+        clicked=>{Social.minimize();}
+    }
+    private property <length> chat-bottom: root.current-tab == "Play" && !root.server-mode ? 80px : 0px;
+    private property <length> chat-height: max(32px, min(620px, root.height - root.chat-bottom - 32px));
+    if root.show-chat-bar: Rectangle {
+        x:Theme.sidebar-width; width:min(root.chat-progress > 0 ? 360px : bar.preferred-width,root.width - self.x); clip:true;
+        height:32px + root.chat-progress * (root.chat-height - 32px);
+        y:root.height - root.chat-bottom - self.height;
+        if root.chat-progress>0: ChatWorkspace {
+            compact:true; width:parent.width;height:root.chat-height;y:0px;
+        }
+        Rectangle {
+            visible:root.chat-progress==0;
+            background:restore-chat.has-hover?Theme.card-hover:Theme.card-bg;border-width:1px;border-color:Theme.border-hover;
+            bar := HorizontalLayout {
+                padding-left:12px;padding-right:12px;spacing:10px;
+                Rectangle { width:16px;
+                    Image {source:@image-url("../../../icons/2x/chiseled_bookshelf_occupied.png");width:16px;height:16px;y:(parent.height - self.height)/2;image-rendering:pixelated;}
+                }
+                Text {text:Social.streamer?"Messages hidden":"Messages";font-family:Theme.font-family;font-size:11px;color:Theme.text-primary;horizontal-stretch:1;vertical-alignment:center;}
+                if Social.unread>0 && !Social.streamer: Text {text:Social.unread;font-family:Theme.font-family;font-size:11px;color:Theme.accent;vertical-alignment:center;}
+                Rectangle { width:10px;
+                    Path {width:10px;height:5px;y:(parent.height - self.height)/2;stroke:Theme.text-secondary;stroke-width:2px;commands:"M 0 5 L 5 0 L 10 5";}
+                }
+            }
+            restore-chat:=TouchArea {mouse-cursor:pointer;accessible-role:button;accessible-label:"Open messages";clicked=>{Social.restore();}}
+        }
+    }
+    if root.profile-open: ProfileMenu {
+        width:root.width;height:root.height;
+        account-drawer-open <=> root.profile-open;accounts:root.accounts;username:root.username;
+        smooth-animations:root.smooth-animations;head:root.has-active-head?root.active-head-image:@image-url("../../../assets/steve_head.png");
+        select-account(i,n,id)=>{root.select-account(i,n,id);}
+        remove-account(i,n,id)=>{root.remove-account(i,n,id);}
+        add-account=>{root.add-account();}
+        privacy=>{root.current-settings-cat="Friends & Privacy";root.current-tab="Settings";root.settings-tree-expanded=true;root.tab-changed("Settings");}
+    }
+    if Social.chooser && !root.startup-splash-active && !root.add-account-modal-open && !root.onboarding-wizard-open: IdentityPicker {}
+    // Clip the reveal at the sidebar seam, keeping the dock available for navigation.
+    private property <float> drawer-progress: root.notifications-open ? 1 : 0;
+    animate drawer-progress { duration: !root.smooth-animations ? 0ms : root.notifications-open ? 220ms : 160ms;
+        easing: cubic-bezier(0.25, 0.55, 0.35, 1); }
+    if root.notifications-open: TouchArea {
+        x: Theme.sidebar-width; y: 32px; width: root.width - self.x; height: root.height - self.y;
+        clicked => { root.notifications-open = false; }
+    }
+    if root.drawer-progress > 0: Rectangle {
+        clip: true; x: Theme.sidebar-width; width: min(360px, root.width - self.x);
+        height: min(460px, (root.height - 32px) * 0.75, 122px + max(1, root.notifications.length) * 98px);
+        y: root.height - self.height;
+        NotificationDrawer {
+            x: (root.drawer-progress - 1) * parent.width;
+            width: parent.width; height: parent.height;
+            items: root.notifications; unread: root.unread-notifications;
+            friends:root.notification-friends; total: root.notification-total; downloads: root.active-downloads-count; sessions: root.notification-sessions;
+            filter: root.notification-filter;
+            command(action,value) => { root.command(action,value); }
+            seen(id) => { root.notice-seen(id); }
+        }
     }
 
+    private property <bool> server-home: root.current-tab == "Play" && root.server-mode;
+    // Reserve space for the launch card. The browser and wizard own the full pane.
+    property <length> base-bottom-clearance: root.server-home
+        ? (Servers.expanded || Servers.step > 0 ? 16px : 192px)
+        : (root.current-tab == "Play" ? 92px : 16px);
 
+    // Setup sits below the shared account dialog so each provider keeps its normal flow.
 
-    // --- Floating Stacked Notification Toasts (bottom-right anchored, max 4, slides above active-sessions or bottom-bar) ---
-
-    property <bool> show-toasts: root.active-toasts.length > 0 && !root.notifications-open;
-
-    property <length> base-bottom-clearance: root.current-tab == "Play" ? 92px : 16px;
-
-    property <length> active-sessions-offset: root.show-active-sessions ? (active-sessions-widget.height + 10px) : 0px;
-
-    property <length> toast-target-y: root.height - toast-stack-widget.height - root.base-bottom-clearance - root.active-sessions-offset;
-
-    toast-stack-widget := ToastContainer {
-
-        x: max(250px, root.width - self.width - 20px);
-
-        y: root.show-toasts ? root.toast-target-y : (root.height + 60px);
-
-        opacity: root.show-toasts ? 1.0 : 0.0;
-
-        toasts <=> root.active-toasts;
-
-        animations-enabled: root.smooth-animations;
-
-
-
-        animate y { duration: root.smooth-animations ? 250ms : 0ms; easing: ease-out; }
-
-        animate opacity { duration: root.smooth-animations ? 200ms : 0ms; }
-
-
-
-        dismiss-toast(id) => {
-
-            root.dismiss-toast(id);
-
+    if root.onboarding-wizard-open: OnboardingWizard {
+        y: 32px; height: root.height - 32px; width: root.width;
+        current-step <=> root.onboarding-wizard-step;
+        has-account: root.accounts.length > 0;
+        username: root.username;
+        account-type: root.account-type;
+        head: root.has-active-head ? root.active-head-image : @image-url("../../../icons/icon_offline_monochrome.png");
+        installation: root.selected-instance;
+        icon: root.selected-instance-icon;
+        initial-server: root.server-mode;
+        initial-motion: root.smooth-animations;
+        initial-performance: root.low-memory;
+        initial-theme: root.selected-theme;
+        initial-accent: root.custom-hex;
+        saving: root.onboarding-saving;
+        error: root.onboarding-error;
+        provider(kind) => {
+            root.add-account-error = "";
+            root.add-account-modal-mode = kind;
+            root.add-account-modal-open = true;
+            if kind == "microsoft" { root.start-microsoft-auth(); }
         }
-
-        copy-error(err) => {
-
-            root.copy-toast-error(err);
-
+        preview(name, hex) => { root.preview-onboarding(name, hex); }
+        complete(server, name, hex, motion, performance) => {
+            if !root.onboarding-saving && root.accounts.length > 0 {
+                root.onboarding-saving = true;
+                root.onboarding-error = "";
+                root.complete-onboarding(server, name, hex, motion, performance);
+            }
         }
-
-        pause-toast(id) => {
-
-            root.pause-toast(id);
-
-        }
-
-        resume-toast(id) => {
-
-            root.resume-toast(id);
-
-        }
-
-        action-clicked(id) => {
-
-            root.toast-action-clicked(id);
-
-        }
-
-        cancel-download(id) => {
-
-            root.cancel-download(id);
-
-        }
-
-        toggle-pause-download(id) => {
-
-            root.toggle-pause-download(id);
-
-        }
-
     }
-
-
-
-    // --- Account Center Modal (Sharp 0px Modal Overlay) ---
 
     if root.add-account-modal-open: AddAccountModal {
 
@@ -1867,7 +1945,10 @@ export component MainWindow inherits Window {
 
         close => {
 
-            root.add-account-modal-open = false;
+            if !root.add-account-is-busy {
+                root.elyby-password = "";
+                root.add-account-modal-open = false;
+            }
 
         }
 
@@ -1905,111 +1986,38 @@ export component MainWindow inherits Window {
 
         login-elyby(u, p) => {
 
-            root.login-elyby(u, p);
+            if !root.add-account-is-busy {
+                root.add-account-is-busy = true;
+                root.login-elyby(u, p);
+            }
 
         }
 
         create-offline(u) => {
 
-            root.create-account(u);
+            if !root.add-account-is-busy {
+                root.check-username(u);
+                if root.username-validation-error == "" && u != "" {
+                    root.add-account-is-busy = true;
+                    root.create-account(u);
+                } else { root.add-account-error = root.username-validation-error; }
+            }
 
         }
 
     }
-
-    // --- Onboarding Setup Wizard (Sharp 0px Modal Overlay) ---
-    if root.onboarding-wizard-open: OnboardingWizard {
-        x: 0px;
-        y: 0px;
-        width: root.width;
-        height: root.height;
-        is-open <=> root.onboarding-wizard-open;
-        current-step <=> root.onboarding-wizard-step;
-        total-system-ram-mb: root.total-system-ram-mb;
-
-        // Account State Two-Way Bindings
-        has-account: root.accounts.length > 0;
-        username <=> root.username;
-        account-type <=> root.account-type;
-        ms-user-code <=> root.ms-user-code;
-        ms-verification-uri <=> root.ms-verification-uri;
-        ms-status <=> root.ms-status;
-        elyby-username <=> root.elyby-username;
-        elyby-password <=> root.elyby-password;
-        offline-username <=> root.offline-username;
-        error-message <=> root.add-account-error;
-        is-busy <=> root.add-account-is-busy;
-        username-validation-error <=> root.username-validation-error;
-        post-launch-action <=> root.post-launch-action;
-        minimize-to-tray <=> root.minimize-to-tray;
-        smooth-animations <=> root.smooth-animations;
-        enable-walking-mobs <=> root.enable-walking-mobs;
-
-        check-username(name) => {
-            root.check-username(name);
-        }
-
-        minimize-window => {
-            root.minimize-window();
-        }
-
-        maximize-window => {
-            root.maximize-window();
-        }
-
-        close => {
-            root.close-window();
-        }
-
-        start-microsoft-auth => {
-            root.start-microsoft-auth();
-        }
-
-        open-url(url) => {
-            root.open-url(url);
-        }
-
-        copy-code(code) => {
-            root.copy-clipboard(code);
-        }
-
-        login-elyby(u, p) => {
-            root.login-elyby(u, p);
-        }
-
-        create-offline(u) => {
-            root.create-account(u);
-        }
-
-        open-account-modal => {
-            root.add-account-modal-open = true;
-        }
-
-        preview-theme(theme-name) => {
-            root.select-theme(theme-name);
-        }
-
-        preview-accent(hex) => {
-            root.apply-custom-hex(hex);
-        }
-
-        complete(username, s-ldr, s-ver, ram-mb, post-launch, tray-on-close, theme-name, accent-hex, rpc-on, streamer-on) => {
-            root.onboarding-wizard-open = false;
-            root.complete-onboarding-full(username, s-ldr, s-ver, ram-mb, post-launch, tray-on-close, theme-name, accent-hex, rpc-on, streamer-on);
-        }
-    }
-
-
 
     // --- Floating Active Game Sessions Widget (bottom-right anchored, emerges out of bottom bar) ---
 
-    property <bool> show-active-sessions: root.active-sessions.length > 0;
+    property <bool> show-active-sessions: root.active-sessions.length > 0
+        && !(root.server-home && (Servers.expanded || Servers.step > 0));
 
-    property <length> sessions-target-y: root.height - active-sessions-widget.height - (root.current-tab == "Play" ? 92px : 16px);
+    property <length> sessions-target-y: root.height - active-sessions-widget.height - root.base-bottom-clearance;
 
 
 
     sessions-viewport := Rectangle {
+        visible: !root.onboarding-wizard-open && (!root.server-home || (!Servers.expanded && Servers.step == 0));
 
         x: 0px;
 
@@ -2082,5 +2090,13 @@ export component MainWindow inherits Window {
 
     }
 
-}
+    if root.active-toasts.length > 0 && !root.notifications-open: ToastContainer {
+        width: min(340px, root.width - 32px); x: root.width - self.width - 16px;
+        y: 48px; height: root.toast-limit * 104px;
+        toasts: root.active-toasts;
+        command(action,value) => { root.command(action,value); }
+    }
 
+    changed onboarding-error=>{if self.onboarding-error!="" {Friends.feedback("setup","Setup",self.onboarding-error);self.onboarding-error="";}}
+    changed add-account-error=>{if self.add-account-error!="" && self.add-account-error!=self.username-validation-error {Friends.feedback("account-error","Account",self.add-account-error);self.add-account-error="";}}
+}

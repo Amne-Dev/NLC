@@ -1,12 +1,20 @@
 import { Theme } from "../theme.slint";
 
 export component PlayScreen {
+    in property <bool> expanded;
     in-out property <string> title: "MINECRAFT";
     in-out property <string> subtitle: "JAVA EDITION";
     in-out property <image> background-image;
     in-out property <bool> has-background-image: false;
 
-    Rectangle {
+    private property <float> backdrop: root.expanded ? 0 : 1;
+    animate backdrop {
+        duration: Theme.smooth-animations ? 300ms : 0ms;
+        easing: cubic-bezier(0.22, 0.7, 0.3, 1);
+    }
+
+    if root.backdrop > 0: Rectangle {
+        opacity: root.backdrop;
         clip: true;
 
         // Full-bleed wallpaper background
@@ -31,6 +39,8 @@ export component PlayScreen {
 
         // Centered Giant MINECRAFT / JAVA EDITION typography
         VerticalLayout {
+            opacity: root.expanded ? 0 : 1;
+            animate opacity { duration: Theme.smooth-animations ? 160ms : 0ms; }
             alignment: center;
             spacing: 6px;
 

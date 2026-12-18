@@ -16,10 +16,6 @@ import uuid
 from pathlib import Path
 from typing import Any, Optional, Tuple
 
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
-
 from nlc.storage.paths import get_launcher_data_dir
 
 logger = logging.getLogger(__name__)
@@ -175,7 +171,7 @@ class VaultManager:
         self._lock = threading.Lock()
         self._salt_path = salt_path or (get_launcher_data_dir() / ".vault_salt")
         self._salt: Optional[bytes] = None
-        self._aesgcm: Optional[AESGCM] = None
+        self._aesgcm: Optional["AESGCM"] = None
 
     def is_dpapi_available(self) -> bool:
         if sys.platform != "win32":
@@ -269,7 +265,7 @@ class VaultManager:
             logger.warning("Could not persist vault salt file %s: %s", self._salt_path, exc)
             return new_salt
 
-    def _get_aesgcm(self) -> AESGCM:
+    def _get_aesgcm(self) -> "AESGCM":
         with self._lock:
             if self._aesgcm is not None:
                 return self._aesgcm
@@ -280,6 +276,9 @@ class VaultManager:
             guid = _get_machine_guid()
             user = _get_username()
             key_material = f"nyluna-vault:{guid}:{user}".encode("utf-8")
+            from cryptography.hazmat.primitives import hashes
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+            from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
             kdf = PBKDF2HMAC(
                 algorithm=hashes.SHA256(),
                 length=32,

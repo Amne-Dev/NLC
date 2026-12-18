@@ -3,16 +3,37 @@ import os
 import sys
 from pathlib import Path
 from typing import Optional
-from PIL import Image
 
-try:
-    RESAMPLE_NEAREST = Image.Resampling.NEAREST
-    FLIP_LEFT_RIGHT = Image.Transpose.FLIP_LEFT_RIGHT
-    AFFINE = Image.Transform.AFFINE
-except AttributeError:
-    RESAMPLE_NEAREST = Image.NEAREST  # type: ignore
-    FLIP_LEFT_RIGHT = Image.FLIP_LEFT_RIGHT  # type: ignore
-    AFFINE = Image.AFFINE  # type: ignore
+
+def __getattr__(name):
+    # Preserve the historical image constants for renderers and external addons.
+    if name not in ("RESAMPLE_NEAREST", "FLIP_LEFT_RIGHT", "AFFINE"):
+        raise AttributeError(name)
+    from PIL import Image
+    values = {
+        "RESAMPLE_NEAREST": getattr(Image, "Resampling", Image).NEAREST,
+        "FLIP_LEFT_RIGHT": getattr(Image, "Transpose", Image).FLIP_LEFT_RIGHT,
+        "AFFINE": getattr(Image, "Transform", Image).AFFINE,
+    }
+    globals().update(values)
+    return values[name]
+
+
+def _xdg(name, default):
+    value = Path(os.environ.get(name, ""))
+    return (value if value.is_absolute() else Path.home() / default) / "nlc"
+
+
+def _use_xdg():
+    import sys
+    return sys.platform.startswith("linux") and not (Path.home() / ".nlc").is_dir()
+
+
+def get_cache_dir(base=None):
+    if _use_xdg() and (base is None or Path(base) == get_launcher_data_dir()):
+        return _xdg("XDG_CACHE_HOME", ".cache")
+    return (Path(base) if base else get_launcher_data_dir()) / "cache"
+
 
 def get_launcher_data_dir() -> Path:
     if os.name == "nt":
@@ -20,15 +41,17 @@ def get_launcher_data_dir() -> Path:
         base = Path(appdata) if appdata else Path.home()
         data_dir = base / ".nlc"
     else:
-        data_dir = Path.home() / ".nlc"
+        data_dir = _xdg("XDG_DATA_HOME", ".local/share") if _use_xdg() else Path.home() / ".nlc"
 
     data_dir.mkdir(parents=True, exist_ok=True)
     return data_dir
 
 get_nlc_data_dir = get_launcher_data_dir
 
-def get_config_path() -> Path:
-    return get_launcher_data_dir() / "launcher_config.json"
+def get_config_path(base=None) -> Path:
+    if _use_xdg() and (base is None or Path(base) == get_launcher_data_dir()):
+        return _xdg("XDG_CONFIG_HOME", ".config") / "launcher_config.json"
+    return (Path(base) if base else get_launcher_data_dir()) / "launcher_config.json"
 
 _CACHED_MC_DIR: Optional[Path] = None
 
@@ -65,12 +88,13 @@ def resource_path(relative_path: str) -> str:
         candidates.append(Path(meipass))
 
     exe_dir = Path(sys.executable).resolve().parent
-    module_dir = Path(__file__).resolve().parent.parent.parent  # repo root
+    module_dir = Path(__file__).resolve().parents[4] if not getattr(sys, "frozen", False) else exe_dir
 
     if getattr(sys, "frozen", False):
         candidates.extend([
             exe_dir,
             exe_dir.parent,
+            exe_dir.parent.parent,
             exe_dir / ".." / "share" / "new-launcher",
             exe_dir / ".." / "share" / "NewLauncher",
             exe_dir / ".." / "resources",

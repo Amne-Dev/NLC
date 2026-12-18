@@ -55,7 +55,10 @@ def download_file(
                         target_elapsed = downloaded / (rate_limit_kib * 1024)
                         remaining = target_elapsed - (time.monotonic() - started_at)
                         if remaining > 0:
-                            time.sleep(remaining)
+                            if cancel_event is None:
+                                time.sleep(remaining)
+                            elif cancel_event.wait(remaining):
+                                raise RuntimeError("Download cancelled by user.")
 
                     if progress is not None:
                         progress(downloaded, total_size)

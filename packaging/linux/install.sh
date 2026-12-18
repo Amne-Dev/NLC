@@ -43,6 +43,8 @@ fi
 DISTRO_FAMILY="unknown"
 if command -v pacman >/dev/null 2>&1; then
   DISTRO_FAMILY="arch"
+elif command -v dnf >/dev/null 2>&1; then
+  DISTRO_FAMILY="fedora"
 elif command -v apt-get >/dev/null 2>&1; then
   DISTRO_FAMILY="debian"
 fi
@@ -53,7 +55,16 @@ log "Detected system family: ${DISTRO_FAMILY}"
 case "${DISTRO_FAMILY}" in
   arch)
     log "Ensuring system dependencies (fuse2, xdg-utils, curl) via pacman..."
-    ${SUDO} pacman -Sy --needed --noconfirm fuse2 xdg-utils curl || warn "Could not install all pacman packages automatically. Continuing..."
+    ${SUDO} pacman -S --needed --noconfirm fuse2 xdg-utils curl ca-certificates python zenity wl-clipboard xclip || warn "Could not install all pacman packages automatically. Continuing..."
+    if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" || "${XDG_CURRENT_DESKTOP:-}" == *[Hh]yprland* ]]; then
+      ${SUDO} pacman -S --needed --noconfirm xdg-desktop-portal-hyprland || warn "Check the Hyprland portal."
+      if ! grep -qs 'org.freedesktop.impl.portal.FileChooser' /usr/share/xdg-desktop-portal/portals/*.portal; then
+        ${SUDO} pacman -S --needed --noconfirm xdg-desktop-portal-gtk || warn "Install a file chooser portal."
+      fi
+    fi
+    ;;
+  fedora)
+    ${SUDO} dnf install -y fuse-libs xdg-utils ca-certificates python3 zenity wl-clipboard xclip || warn "Check Fedora desktop dependencies."
     ;;
   debian)
     log "Ensuring system dependencies via apt..."
@@ -66,7 +77,7 @@ case "${DISTRO_FAMILY}" in
     else
       warn "FUSE2 library (libfuse2/libfuse2t64) could not be automatically installed. AppImages might require it to run."
     fi
-    ${SUDO} apt-get install -y -qq xdg-utils curl >/dev/null 2>&1 || true
+    ${SUDO} apt-get install -y -qq xdg-utils curl ca-certificates python3 zenity wl-clipboard xclip >/dev/null 2>&1 || true
     ;;
   *)
     warn "Unrecognized package manager. Ensure libfuse2 (FUSE 2 runtime) and xdg-utils are installed."
@@ -113,25 +124,34 @@ if [ -z "${APPIMAGE_SRC}" ]; then
   TEMP_DIR="$(mktemp -d)"
   DOWNLOAD_FILE="${TEMP_DIR}/NewLauncher.AppImage"
 
-  # Query releases (including pre-releases) to find the newest release with a Linux AppImage asset
-  RELEASES_JSON="$(curl -fsSL "https://api.github.com/repos/${GITHUB_REPO}/releases" 2>/dev/null || true)"
-  DOWNLOAD_URL="$(echo "${RELEASES_JSON}" | grep -o 'https://[^"]*NewLauncher-[^"]*-x86_64\.AppImage' | head -n1 || true)"
-
-  if [ -z "${DOWNLOAD_URL}" ]; then
-    LATEST_TAG="$(echo "${RELEASES_JSON}" | grep -o '"tag_name": *"[^"]*"' | head -n1 | cut -d'"' -f4 || echo "v4.1.0")"
-    DOWNLOAD_URL="https://github.com/${GITHUB_REPO}/releases/download/${LATEST_TAG}/NewLauncher-${LATEST_TAG#v}-x86_64.AppImage"
-  fi
+  command -v python3 >/dev/null || die "Python 3 is required to verify downloaded release metadata."
+  curl -fsSL "https://api.github.com/repos/${GITHUB_REPO}/releases/latest" -o "$TEMP_DIR/release.json"
+  read -r DOWNLOAD_URL EXPECTED < <(python3 - "$TEMP_DIR/release.json" <<'PY'
+import json, re, sys
+with open(sys.argv[1], encoding="utf8") as f:
+    release = json.load(f)
+for asset in release["assets"]:
+    url, digest = asset["browser_download_url"], asset.get("digest") or ""
+    if re.fullmatch(r"https://github\.com/Amne-Dev/NLC/releases/download/v([0-9.]+)/NewLauncher-\1-x86_64\.AppImage", url) and re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        print(url, digest[7:])
+        break
+PY
+  ) || die "No verified stable x86_64 AppImage found. Supply a trusted local AppImage."
 
   log "Downloading from: ${DOWNLOAD_URL}..."
   if ! curl -fSL --progress-bar "${DOWNLOAD_URL}" -o "${DOWNLOAD_FILE}"; then
     die "Failed to download AppImage from ${DOWNLOAD_URL}. Check your internet connection, release assets on GitHub, or supply a local file path: install.sh <path-to-appimage>"
   fi
+  printf "%s  %s\\n" "$EXPECTED" "$DOWNLOAD_FILE" | sha256sum --check - || die "AppImage checksum mismatch"
   APPIMAGE_SRC="${DOWNLOAD_FILE}"
 fi
 
 if [ ! -f "${APPIMAGE_SRC}" ]; then
   die "AppImage binary not found: ${APPIMAGE_SRC}"
 fi
+
+[[ "$(uname -m)" == x86_64 ]] || die "The launcher requires x86_64."
+[[ "$(od -An -tx1 -j8 -N3 "$APPIMAGE_SRC" | tr -d ' ')" == 414902 ]] || die "Invalid type-2 AppImage."
 
 # 4. Prepare Destination & Copy Files
 log "Creating install directories under ${INSTALL_DIR}..."
@@ -142,8 +162,9 @@ ${SUDO} mkdir -p "$(dirname "${BIN_LINK}")"
 ${SUDO} mkdir -p "$(dirname "${DESKTOP_FILE}")"
 
 log "Installing AppImage to ${APPIMAGE_DEST}..."
-${SUDO} cp -f "${APPIMAGE_SRC}" "${APPIMAGE_DEST}"
-${SUDO} chmod 755 "${APPIMAGE_DEST}"
+STAGED=$(${SUDO} mktemp "${INSTALL_DIR}/.nlc.XXXXXXXX")
+${SUDO} install -m755 "${APPIMAGE_SRC}" "$STAGED"
+${SUDO} mv -f "$STAGED" "${APPIMAGE_DEST}"
 
 # 5. Icon Installation
 ICON_SRC=""
@@ -152,7 +173,8 @@ if [ -n "${REPO_ROOT}" ] && [ -f "${REPO_ROOT}/logo.png" ]; then
 else
   # Extract logo from AppImage or fetch from raw repo
   log "Retrieving application icon..."
-  ICON_TEMP="${TEMP_DIR:-/tmp}/newlauncher_logo.png"
+  if [ -z "$TEMP_DIR" ]; then TEMP_DIR="$(mktemp -d)"; fi
+  ICON_TEMP="$TEMP_DIR/newlauncher_logo.png"
   if curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPO}/main/logo.png" -o "${ICON_TEMP}" 2>/dev/null; then
     ICON_SRC="${ICON_TEMP}"
   fi
@@ -179,6 +201,9 @@ log "Creating executable wrapper ${BIN_LINK} (and ${LEGACY_BIN_LINK} for compati
 ${SUDO} tee "${BIN_LINK}" >/dev/null <<EOF
 #!/bin/sh
 export APPIMAGELAUNCHER_DISABLE=1
+if [ ! -r /dev/fuse ] || ! command -v fusermount >/dev/null 2>&1; then
+  export APPIMAGE_EXTRACT_AND_RUN=1
+fi
 exec "${APPIMAGE_DEST}" "\$@"
 EOF
 ${SUDO} chmod 755 "${BIN_LINK}"

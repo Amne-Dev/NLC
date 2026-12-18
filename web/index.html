@@ -47,7 +47,7 @@
           "operatingSystem": "Windows 10, Windows 11, Linux (Arch Linux, Ubuntu, Debian, Fedora)",
           "applicationCategory": "GameApplication",
           "applicationSubCategory": "Minecraft Launcher",
-          "softwareVersion": "4.1.0",
+          "softwareVersion": "4.2.0",
           "offers": {
             "@type": "Offer",
             "price": "0",
@@ -166,7 +166,7 @@
 
             <div class="stats">
                 <span class="stat">4,000+ Downloads</span>
-                <span id="version-text" class="stat">Version 4.1.0</span>
+                <span id="version-text" class="stat">Version 4.2.0</span>
                 <span class="stat">100% Open Source</span>
             </div>
         </div>
@@ -276,96 +276,61 @@
         <div class="section-header">
             <span class="pixel-badge blue">PERFORMANCE & TRANSPARENCY</span>
             <h2>How Does Ny-Luna Compare?</h2>
-            <p>We benchmarked Ny-Luna against the Official Minecraft Launcher, Prism, SKlauncher, and TLauncher. Built for players who demand maximum performance, zero ads, and respect for their privacy.</p>
+            <p>Ny-Luna 4.2.0 and Prism Launcher 12.0.0 in separate sessions on the same Windows PC. Each result is the median of six runs. Lower is better for both measures.</p>
         </div>
-
-        <!-- Benchmark Highlight Cards -->
         <div class="benchmark-cards-grid">
             <div class="benchmark-card">
-                <div class="benchmark-badge">COLD STARTUP SPEED</div>
-                <h3 class="benchmark-title">Launch Time</h3>
-                <div class="benchmark-stat-main">~0.3 <span class="unit">sec</span></div>
-                <div class="benchmark-sub">Instant native launch powered by compiled native Rust and Slint.</div>
+                <div class="benchmark-badge">Ny-Luna · Quality</div>
+                <h3 class="benchmark-title">Warm startup</h3>
+                <div class="benchmark-stat-main">0.98 <span class="unit">s</span></div>
+                <div class="benchmark-sub">Time to the launcher window after a warm-up run.</div>
                 <div class="benchmark-bars">
                     <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">Ny-Luna</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill win" style="width: 8%;"></div></div>
-                        <span class="benchmark-bar-val win">0.3s</span>
+                        <span class="benchmark-bar-name">NLC Quality</span>
+                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 100.0%;"></div></div>
+                        <span class="benchmark-bar-val">0.98 s</span>
                     </div>
                     <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">Prism</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 35%;"></div></div>
-                        <span class="benchmark-bar-val">1.8s</span>
+                        <span class="benchmark-bar-name">NLC Performance</span>
+                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 70.0%;"></div></div>
+                        <span class="benchmark-bar-val">0.69 s</span>
                     </div>
                     <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">SKlauncher</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 60%;"></div></div>
-                        <span class="benchmark-bar-val">3.2s</span>
-                    </div>
-                    <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">Official</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 100%;"></div></div>
-                        <span class="benchmark-bar-val">5.5s</span>
+                        <span class="benchmark-bar-name">Prism 12</span>
+                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 54.9%;"></div></div>
+                        <span class="benchmark-bar-val">0.54 s</span>
                     </div>
                 </div>
             </div>
-
             <div class="benchmark-card">
-                <div class="benchmark-badge">IDLE MEMORY USAGE</div>
-                <h3 class="benchmark-title">RAM Footprint</h3>
-                <div class="benchmark-stat-main">~48 <span class="unit">MB</span></div>
-                <div class="benchmark-sub">Lightweight native footprint leaves maximum RAM available for Minecraft.</div>
+                <div class="benchmark-badge">Ny-Luna · Quality</div>
+                <h3 class="benchmark-title">Idle memory</h3>
+                <div class="benchmark-stat-main">152.3 <span class="unit">MiB</span></div>
+                <div class="benchmark-sub">Average working set across the launcher and its child processes.</div>
                 <div class="benchmark-bars">
                     <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">Ny-Luna</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill win" style="width: 14%;"></div></div>
-                        <span class="benchmark-bar-val win">48 MB</span>
+                        <span class="benchmark-bar-name">NLC Quality</span>
+                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 100.0%;"></div></div>
+                        <span class="benchmark-bar-val">152.3 MiB</span>
                     </div>
                     <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">Prism</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 19%;"></div></div>
-                        <span class="benchmark-bar-val">65 MB</span>
+                        <span class="benchmark-bar-name">NLC Performance</span>
+                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 58.6%;"></div></div>
+                        <span class="benchmark-bar-val">89.3 MiB</span>
                     </div>
                     <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">SKlauncher</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 52%;"></div></div>
-                        <span class="benchmark-bar-val">180 MB</span>
-                    </div>
-                    <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">Official</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 100%;"></div></div>
-                        <span class="benchmark-bar-val">350+ MB</span>
+                        <span class="benchmark-bar-name">Prism 12</span>
+                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 40.0%;"></div></div>
+                        <span class="benchmark-bar-val">61.0 MiB</span>
                     </div>
                 </div>
             </div>
-
             <div class="benchmark-card">
-                <div class="benchmark-badge">PRIVACY & INTEGRITY</div>
-                <h3 class="benchmark-title">Trackers & Ads</h3>
-                <div class="benchmark-stat-main">0 <span class="unit">Trackers</span></div>
-                <div class="benchmark-sub">100% clean, offline-ready, no user tracking, no injected promotions.</div>
-                <div class="benchmark-bars">
-                    <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">Ny-Luna</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill win" style="width: 100%;"></div></div>
-                        <span class="benchmark-bar-val win">Clean</span>
-                    </div>
-                    <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">Prism</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 100%;"></div></div>
-                        <span class="benchmark-bar-val">Clean</span>
-                    </div>
-                    <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">SKlauncher</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 60%;"></div></div>
-                        <span class="benchmark-bar-val">Analytics</span>
-                    </div>
-                    <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">TLauncher</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 20%; background: #FF5252;"></div></div>
-                        <span class="benchmark-bar-val" style="color: #FF5252;">Adware</span>
-                    </div>
-                </div>
+                <div class="benchmark-badge">Windows 10 Pro · Core i5-4670S</div>
+                <h3 class="benchmark-title">How we tested</h3>
+                <p class="benchmark-sub">We timed Ny-Luna until its Play screen appeared and Prism until its main window opened, including automatic dismissal of Quick Setup. These milestones can differ in how much work remains.</p>
+                <p class="benchmark-sub">We maximized each window, waited six seconds and sampled memory for six seconds. Ny-Luna used an offline profile with startup updates and Discord integration off. Minecraft stayed closed.</p>
+                <a class="benchmark-download" href="launcher-trials.csv" download>Download all 18 trials (CSV)</a>
             </div>
         </div>
 
@@ -376,7 +341,6 @@
                     <tr>
                         <th style="min-width: 220px;">Feature / Metric</th>
                         <th class="col-highlight" style="min-width: 180px;">
-                            <span class="best-tag">RECOMMENDED</span>
                             Ny-Luna (NLC)
                         </th>
                         <th style="min-width: 150px;">Official Launcher</th>
@@ -387,30 +351,20 @@
                 </thead>
                 <tbody>
                     <tr>
-                        <td>
-                            <div class="table-feature-title">Startup Speed (Cold Launch)</div>
-                            <div class="table-feature-sub">Time from click to fully interactive UI</div>
-                        </td>
-                        <td class="col-highlight">
-                            <span class="pill-status success"><i class="ri-flashlight-line"></i> ~0.3s (Instant)</span>
-                        </td>
-                        <td><span class="pill-status danger">5.5s - 8s</span></td>
-                        <td><span class="pill-status success">~1.8s</span></td>
-                        <td><span class="pill-status warning">~3.2s</span></td>
-                        <td><span class="pill-status danger">~4.5s</span></td>
+                        <td><div class="table-feature-title">Warm startup</div></td>
+                        <td class="col-highlight">Quality 0.98 s<br>Performance 0.69 s</td>
+                        <td>Untested</td>
+                        <td>0.54 s</td>
+                        <td>Untested</td>
+                        <td>Untested</td>
                     </tr>
                     <tr>
-                        <td>
-                            <div class="table-feature-title">Idle Memory Footprint (RAM)</div>
-                            <div class="table-feature-sub">Baseline RAM consumed while idle in background</div>
-                        </td>
-                        <td class="col-highlight">
-                            <span class="pill-status success">~48 MB</span>
-                        </td>
-                        <td><span class="pill-status danger">350+ MB (CEF)</span></td>
-                        <td><span class="pill-status success">~65 MB</span></td>
-                        <td><span class="pill-status warning">~180 MB</span></td>
-                        <td><span class="pill-status danger">~250 MB</span></td>
+                        <td><div class="table-feature-title">Idle memory</div></td>
+                        <td class="col-highlight">Quality 152.3 MiB<br>Performance 89.3 MiB</td>
+                        <td>Untested</td>
+                        <td>61.0 MiB</td>
+                        <td>Untested</td>
+                        <td>Untested</td>
                     </tr>
                     <tr>
                         <td>
@@ -664,7 +618,7 @@
                 <div class="download-option-card recommended">
                     <div class="badge-recommended">WINDOWS (RECOMMENDED)</div>
                     <div class="option-header">
-                        <h4>Ny-Luna Core <span class="version-tag">v4.1.0</span></h4>
+                        <h4>Ny-Luna Core <span class="version-tag">v4.2.0</span></h4>
                         <span class="engine-tag">Rust Core + Slint Native UI</span>
                     </div>
                     <p class="option-desc">The next-generation client. Blazing-fast startup, 3D skin wardrobe with offline injection, isolated modpacks, and dynamic theme accents.</p>
@@ -683,12 +637,12 @@
                 <div class="download-option-card">
                     <div class="badge-recommended">LINUX (X86_64)</div>
                     <div class="option-header">
-                        <h4>Ny-Luna Core AppImage <span class="version-tag">v4.1.0</span></h4>
+                        <h4>Ny-Luna Core AppImage <span class="version-tag">v4.2.0</span></h4>
                         <span class="engine-tag">Universal Linux AppImage</span>
                     </div>
                     <p class="option-desc">Runs natively on Arch, Debian, Ubuntu, Fedora, and modern distributions. Self-contained, portable, with Wayland & X11 support.</p>
                     <div class="option-actions">
-                        <a href="https://github.com/Amne-Dev/NLC/releases/latest/download/NewLauncher-4.1.0-x86_64.AppImage" class="btn-modal-primary">
+                        <a href="https://github.com/Amne-Dev/NLC/releases/latest/download/NewLauncher-4.2.0-x86_64.AppImage" class="btn-modal-primary">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                             AppImage
                         </a>

@@ -1,3 +1,5 @@
+import { Skeleton } from "../skeleton.slint";
+import {Social} from "../social.slint";
 import { Theme } from "../theme.slint";
 import { PixelButton, SearchInput } from "../components.slint";
 
@@ -7,6 +9,7 @@ export struct ScreenshotCardData {
     date: string,
     path: string,
     preview: image,
+    resolved: bool,
 }
 
 component ScreenshotCard inherits Rectangle {
@@ -22,6 +25,7 @@ component ScreenshotCard inherits Rectangle {
     border-color: root.is-hovered ? #3D4556 : #282C38;
     clip: true;
 
+    if !root.data.resolved && root.data.preview.width==0: Skeleton {gallery:true;tile-height:max(1px,parent.height);}
     // Full-Bleed Edge-to-Edge Screenshot Image
     Image {
         width: 100%;
@@ -149,8 +153,15 @@ component ScreenshotCard inherits Rectangle {
 }
 
 export component ScreenshotsScreen {
+    callback request-previews(int,int);
+    in property <int> revision;
+    in property <bool> economical;
+    callback full-screenshot(string) -> image;
+    property <image> empty-frame;
+    changed lightbox-open => { if !root.lightbox-open {root.lightbox-image = root.empty-frame;} }
     in-out property <int> screenshot-count: root.screenshots.length;
     in-out property <[ScreenshotCardData]> screenshots: [];
+    property <string> share-path;
     in-out property <bool> lightbox-open: false;
     in-out property <image> lightbox-image;
     in-out property <string> lightbox-title: "";
@@ -241,35 +252,44 @@ export component ScreenshotsScreen {
             }
 
             // --- Multi-Column Aspect-Ratio Gallery Grid (Locker Style) ---
-            if root.screenshots.length > 0: Flickable {
+            if root.screenshots.length > 0: grid-view := Flickable {
                 vertical-stretch: 1;
-                interactive: true;
-                content-width: self.width;
-
-                VerticalLayout {
-                    width: 100%;
-                    alignment: start;
-                    padding-bottom: 20px;
-
-                    GridLayout {
-                        width: 100%;
-                        spacing: 12px;
-
-                        for sc[idx] in root.screenshots: ScreenshotCard {
-                            data: sc;
-                            animations-enabled: root.animations-enabled;
-                            row: idx / 3;
-                            col: mod(idx, 3);
-                            view => {
-                                root.lightbox-image = sc.preview;
-                                root.lightbox-title = sc.name;
-                                root.zoom-level = 1.0;
-                                root.lightbox-open = true;
-                                root.view-screenshot(sc.id);
-                            }
-                            delete => { root.delete-screenshot(sc.id); }
-                        }
+                interactive:true;
+                content-width:self.width;
+                property <length> card-width:max(1px,(self.width - 24px) / 3);
+                property <length> stride:self.card-width * 9 / 16 + 12px;
+                content-height:ceil(root.screenshots.length / 3) * self.stride + 8px;
+                property <int> extra:root.economical ? 0 : 1;
+                property <int> first:max(0,(floor(-self.content-y / self.stride) - self.extra) * 3);
+                property <int> end:min(root.screenshots.length,(ceil((self.height - self.content-y) / self.stride) + self.extra) * 3);
+                property <int> revision:root.revision;
+                property <bool> pending:true;
+                changed first=>{self.pending=true;}
+                changed end=>{self.pending=true;}
+                changed revision=>{self.pending=true;}
+                Timer {
+                    interval:40ms;running:grid-view.pending;
+                    triggered=>{
+                        grid-view.pending=false;
+                        root.request-previews(grid-view.first,grid-view.end);
                     }
+                }
+                for offset in max(0,grid-view.end - grid-view.first): ScreenshotCard {
+                    property <int> index:grid-view.first + offset;
+                    data:root.screenshots[self.index];
+                    animations-enabled:root.animations-enabled;
+                    width:grid-view.card-width;
+                    x:mod(self.index,3)*(self.width + 12px);
+                    y:floor(self.index / 3)*grid-view.stride;
+                    view => {
+                        root.lightbox-image = root.full-screenshot(self.data.path);
+                        root.lightbox-title = self.data.name;
+                        root.share-path = self.data.path;
+                        root.zoom-level = 1.0;
+                        root.lightbox-open = true;
+                        root.view-screenshot(self.data.id);
+                    }
+                    delete => { root.delete-screenshot(self.data.id); }
                 }
             }
 
@@ -380,6 +400,9 @@ export component ScreenshotsScreen {
                         spacing: 8px;
                         alignment: end;
 
+                        if Social.connected: PixelButton {
+                            text:"Share";custom-font-size:10px; clicked=>{root.lightbox-open=false;Social.share("preview",root.share-path);}
+                        }
                         PixelButton {
                             text: "- Zoom Out";
                             custom-font-size: 10px;

@@ -9,20 +9,15 @@ export component StartupSplash inherits Rectangle {
     in-out property <image> launcher-logo: @image-url("../../../logo.png");
     in-out property <image> loading-spinner-frame;
 
-    // Full-Window Intro Animation State
-    property <float> overlay-opacity: 1.0;
-    property <float> intro-logo-scale: 0.88;
-    property <float> intro-logo-opacity: 0.0;
-    property <float> intro-glow-opacity: 0.0;
-    property <length> intro-word-width: 0px;
-    property <float> intro-word-opacity: 0.0;
-
-    // State Machine Properties
-    // cycle-phase: 0 = Bloom/Expand, 1 = Hold/Peak, 2 = Recollapsing, 3 = Fadeout, 4 = Inactive
-    property <int> cycle-phase: 0;
-    property <int> cycle-ticks: 0;
-
-    animate overlay-opacity { duration: root.animations-enabled ? 500ms : 0ms; easing: ease-out; }
+    // Readiness can arrive during any part of the intro. Never wait for a logo cycle.
+    property <float> overlay-opacity: root.ready-to-dismiss ? 0 : 1;
+    property <bool> revealed: !root.animations-enabled;
+    property <float> intro-logo-scale: revealed ? 1 : 0.88;
+    property <float> intro-logo-opacity: revealed ? 1 : 0;
+    property <float> intro-glow-opacity: revealed ? 1 : 0;
+    property <length> intro-word-width: revealed ? 245px : 0px;
+    property <float> intro-word-opacity: revealed ? 1 : 0;
+    animate overlay-opacity { duration: root.animations-enabled ? 150ms : 0ms; easing: ease-out; }
     animate intro-logo-scale { duration: root.animations-enabled ? 700ms : 0ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1.0); }
     animate intro-logo-opacity { duration: root.animations-enabled ? 600ms : 0ms; easing: ease-out; }
     animate intro-glow-opacity { duration: root.animations-enabled ? 800ms : 0ms; easing: ease-out; }
@@ -30,93 +25,22 @@ export component StartupSplash inherits Rectangle {
     animate intro-word-opacity { duration: root.animations-enabled ? 550ms : 0ms; easing: ease-out; }
 
     Timer {
+        running: root.is-active && !root.revealed && !root.ready-to-dismiss;
         interval: 40ms;
-        running: root.is-active;
-        triggered => {
-            root.cycle-ticks = root.cycle-ticks + 1;
-
-            // -------------------------------------------------------------
-            // PHASE 0: BLOOM & EXPAND (Forward Animation)
-            // -------------------------------------------------------------
-            if root.cycle-phase == 0 {
-                if root.cycle-ticks == 2 {
-                    root.intro-logo-scale = 1.0;
-                    root.intro-logo-opacity = 1.0;
-                    root.intro-glow-opacity = 1.0;
-                }
-                if root.cycle-ticks == 5 {
-                    root.intro-word-width = 245px;
-                    root.intro-word-opacity = 1.0;
-                }
-                // Once forward expansion completes (~1.2s / 28 ticks)
-                if root.cycle-ticks >= 28 {
-                    root.cycle-phase = 1; // Transition to Hold/Peak
-                }
-            }
-            // -------------------------------------------------------------
-            // PHASE 1: HOLD & EVALUATE DISMISSAL
-            // -------------------------------------------------------------
-            else if root.cycle-phase == 1 {
-                // Hold at full reveal for ~800ms (until tick 48)
-                if root.cycle-ticks >= 48 {
-                    if root.ready-to-dismiss {
-                        // Launcher is ready: trigger fadeout into content
-                        root.cycle-phase = 3;
-                        root.overlay-opacity = 0.0;
-                        root.cycle-ticks = 0; // Reset ticks to count fadeout
-                    } else {
-                        // Launcher still loading: recollapse into start position to loop
-                        root.cycle-phase = 2;
-                        root.intro-word-width = 0px;
-                        root.intro-word-opacity = 0.0;
-                        root.intro-logo-scale = 0.88;
-                        root.intro-glow-opacity = 0.25;
-                    }
-                }
-            }
-            // -------------------------------------------------------------
-            // PHASE 2: RECOLLAPSING (Inward Slide back to start)
-            // -------------------------------------------------------------
-            else if root.cycle-phase == 2 {
-                // Collapsing takes ~750ms (until tick 68)
-                if root.cycle-ticks >= 68 {
-                    // Ready to replay cycle!
-                    // If backend became ready during recollapse, we play the last
-                    // animation cycle to completion before fading out.
-                    root.cycle-ticks = 0;
-                    root.cycle-phase = 0;
-                }
-            }
-            // -------------------------------------------------------------
-            // PHASE 3: FADEOUT OVERLAY INTO LAUNCHER CONTENT
-            // -------------------------------------------------------------
-            else if root.cycle-phase == 3 {
-                // After 500ms fadeout (~13 ticks)
-                if root.cycle-ticks >= 13 {
-                    root.cycle-phase = 4;
-                    root.is-active = false;
-                }
-            }
-        }
+        triggered => { root.revealed = true; }
+    }
+    Timer {
+        running: root.is-active && root.ready-to-dismiss;
+        interval: root.animations-enabled ? 150ms : 1ms;
+        triggered => { root.is-active = false; }
     }
 
     width: 100%;
     height: 100%;
     background: #07060B;
     opacity: root.overlay-opacity;
-    visible: root.is-active && (root.overlay-opacity > 0.01);
-
-    // Absorb clicks while splash is active (click anywhere to fast-forward dismiss if ready)
     TouchArea {
-        width: 100%;
-        height: 100%;
-        clicked => {
-            if root.ready-to-dismiss && root.cycle-phase != 3 && root.cycle-phase != 4 {
-                root.cycle-phase = 3;
-                root.overlay-opacity = 0.0;
-                root.cycle-ticks = 0;
-            }
-        }
+        clicked => { if root.ready-to-dismiss { root.is-active = false; } }
     }
 
     // =========================================================================

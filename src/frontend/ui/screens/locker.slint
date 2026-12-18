@@ -383,6 +383,7 @@ component ExpandableIconButton inherits Rectangle {
 }
 
 export component LockerScreen {
+    in property <bool> suspended;
     in-out property <string> username: "Steve";
     in-out property <string> account-type: "Microsoft Account";
     property <bool> is-microsoft-account: root.account-type == "Microsoft Account" || root.account-type == "Microsoft";
@@ -438,7 +439,7 @@ export component LockerScreen {
     // Native continuous walk cycle animation timer
     Timer {
         interval: 120ms;
-        running: root.is-walking;
+        running: root.is-walking && !root.suspended;
         triggered => { root.skin-walk-tick(); }
     }
 
@@ -1297,7 +1298,7 @@ export component LockerScreen {
                                 vertical-alignment: center;
                                 single-line: true;
                                 accepted => {
-                                    if self.text != "" {
+                                    if self.text != "" && !root.steal-is-loading {
                                         root.steal-preview-fetch(self.text);
                                     }
                                 }
@@ -1340,7 +1341,7 @@ export component LockerScreen {
                         }
 
                         if root.steal-status-message == "": Text {
-                            text: "Enter a Minecraft username and click Fetch Preview";
+                            text: "Enter a username, UUID or skin URL";
                             color: Theme.text-secondary;
                             font-family: Theme.font-family;
                             font-size: 11px;
@@ -1386,7 +1387,7 @@ export component LockerScreen {
                             HorizontalLayout {
                                 spacing: 6px;
                                 Text {
-                                    text: "Account: " + root.steal-preview-username;
+                                    text: root.steal-preview-username; overflow:elide;
                                     color: #FFFFFF;
                                     font-family: Theme.font-family;
                                     font-size: 10px;

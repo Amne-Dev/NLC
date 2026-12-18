@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-FALLBACK_VERSION = "4.0.6"
+FALLBACK_VERSION = "4.2.0"
 
 
 def find_repo_root() -> Path:
@@ -25,7 +25,7 @@ def find_repo_root() -> Path:
 
 
 def get_version(repo_root: Optional[Path] = None) -> str:
-    root = repo_root or find_repo_root()
+    root = repo_root or (Path(sys._MEIPASS) if getattr(sys,"frozen",False) and hasattr(sys,"_MEIPASS") else find_repo_root())
     v_file = root / "VERSION"
     if v_file.is_file():
         try:

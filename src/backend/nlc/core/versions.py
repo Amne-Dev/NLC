@@ -2,7 +2,12 @@
 import logging
 from typing import Any, Dict, List, Optional
 from nlc.storage.paths import is_version_installed
-from nlc.net.http import get_http_session
+
+
+def get_http_session():
+    from nlc.net.http import get_http_session as session
+    return session()
+
 
 logger = logging.getLogger(__name__)
 

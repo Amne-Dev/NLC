@@ -52,46 +52,8 @@ def _relaunch_as_admin(argv):
 
 
 def _launcher_is_running(pid):
-    if not pid:
-        return False
-    try:
-        result = subprocess.run(
-            ["tasklist", "/FI", f"PID eq {pid}"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-        return str(pid) in result.stdout
-    except Exception:
-        return False
-
-
-def _stop_agent():
-    if os.name != "nt":
-        return
-    current_pid = os.getpid()
-    try:
-        res = subprocess.run(
-            ["tasklist", "/FI", f"IMAGENAME eq {AGENT_EXE}", "/FO", "CSV", "/NH"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-        for line in res.stdout.strip().splitlines():
-            parts = [p.strip(' "\t') for p in line.split(",")]
-            if len(parts) >= 2 and parts[1].isdigit():
-                pid = int(parts[1])
-                if pid != current_pid:
-                    subprocess.run(
-                        ["taskkill", "/PID", str(pid), "/F"],
-                        capture_output=True,
-                        check=False,
-                        timeout=8,
-                    )
-    except (OSError, subprocess.TimeoutExpired):
-        pass
+    from nlc.background_update import alive
+    return alive(pid)
 
 
 def _parse_args(argv):
@@ -158,7 +120,11 @@ def _launch_app(target):
 
 
 def main(argv=None):
-    args = _parse_args(argv or sys.argv[1:])
+    argv = argv or sys.argv[1:]
+    if argv[:1]==["--finish-update"]:
+        from nlc.background_update import finish
+        return finish(argv[1:])
+    args = _parse_args(argv)
     _validate_args(args)
     if os.name != "nt":
         raise RuntimeError("The Windows patch runner can only run on Windows.")
@@ -173,15 +139,7 @@ def main(argv=None):
         time.sleep(0.1)
 
     if args.launcher_pid and _launcher_is_running(args.launcher_pid):
-        subprocess.run(
-            ["taskkill", "/PID", str(args.launcher_pid), "/F"],
-            capture_output=True,
-            check=False,
-            timeout=8,
-        )
-        time.sleep(0.5)
-
-    _stop_agent()
+        raise TimeoutError("Close the launcher and retry the update.")
     if args.patch:
         apply_patch(args.patch, args.target)
     elif args.replace_binary:
