@@ -494,7 +494,7 @@ nlc --uninstall</code></pre>
                 <p>To completely uninstall Ny-Luna Core and clean up desktop entries:</p>
                 <pre><code>nlc --uninstall
 # Or run standalone uninstaller:
-./packaging/linux/uninstall.sh</code></pre>
+./launcher/packaging/linux/uninstall.sh</code></pre>
             </section>
 
             <!-- 12. Development & Licensing -->
@@ -515,16 +515,16 @@ cd NLC
 # 2. Set up Python virtual environment
 python -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r launcher/requirements.txt
 
 # 3. Build & Run native Slint UI
-cargo run --manifest-path src/frontend/Cargo.toml</code></pre>
+cargo run --manifest-path launcher/src/frontend/Cargo.toml</code></pre>
 
                 <h3 id="dev-packaging" style="color: #FFFFFF; font-size: 1.15rem; margin-top: 20px;">Packaging Releases</h3>
                 <ul>
-                    <li><strong>Linux AppImage:</strong> <code>./packaging/linux/build_appimage.sh</code></li>
-                    <li><strong>Arch Linux PKGBUILD:</strong> <code>cd packaging/linux &amp;&amp; makepkg -si</code></li>
-                    <li><strong>Windows Installer:</strong> PyInstaller &amp; InnoSetup scripts in <code>packaging/windows/</code></li>
+                    <li><strong>Linux AppImage:</strong> <code>./launcher/packaging/linux/build_appimage.sh</code></li>
+                    <li><strong>Arch Linux PKGBUILD:</strong> <code>cd launcher/packaging/linux &amp;&amp; makepkg -si</code></li>
+                    <li><strong>Windows Installer:</strong> PyInstaller &amp; InnoSetup scripts in <code>launcher/packaging/windows/</code></li>
                 </ul>
 
                 <h3 id="dev-license" style="color: #FFFFFF; font-size: 1.15rem; margin-top: 20px;">License Notice</h3>

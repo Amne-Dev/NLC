@@ -846,6 +846,21 @@ nav {
 }
 
 /* Footer */
+.homepage-ad {
+    max-width: 970px;
+    margin: 0 auto;
+    padding: 16px 0;
+    text-align: center;
+    color: var(--text-sec);
+    font-size: 0.75rem;
+    line-height: 2;
+}
+
+.homepage-ad[hidden],
+.homepage-ad:has(ins[data-ad-status="unfilled"]) {
+    display: none;
+}
+
 footer {
     text-align: center;
     padding: 60px 24px;

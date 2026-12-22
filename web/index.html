@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <meta name="google-adsense-account" content="ca-pub-3420602742759334">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ny-Luna Core — The Modern, Lightweight Minecraft Launcher</title>
@@ -270,6 +271,12 @@
             </div>
         </div>
     </section>
+
+    <aside class="homepage-ad" id="ad-before-performance" aria-label="Advertisement" hidden>
+        <span>Advertisement</span>
+        <ins class="adsbygoogle" style="display:block" data-ad-format="horizontal"
+             data-tag-for-age-treatment="1"></ins>
+    </aside>
 
     <!-- Benchmarks & Functionality Comparison Section -->
     <section id="benchmarks" class="benchmarks-section">
@@ -579,7 +586,7 @@
         <div class="feature-card">
             <div class="icon"><i class="ri-shield-keyhole-line"></i></div>
             <h3>Clean & Private</h3>
-            <p>No ads, no trackers, and no bloatware. Your accounts and files stay completely safe on your own PC.</p>
+            <p>The launcher has no ads, trackers, or bloatware. Your accounts and files stay completely safe on your own PC.</p>
         </div>
         <div class="feature-card">
             <div class="icon"><i class="ri-terminal-box-line"></i></div>
@@ -587,6 +594,12 @@
             <p>Runs smoothly on Windows and Linux with the same speed, look, and features across both systems.</p>
         </div>
     </section>
+
+    <aside class="homepage-ad" id="ad-bottom" aria-label="Advertisement" hidden>
+        <span>Advertisement</span>
+        <ins class="adsbygoogle" style="display:block" data-ad-format="horizontal"
+             data-tag-for-age-treatment="1"></ins>
+    </aside>
 
     <!-- Footer -->
     <footer>
@@ -674,6 +687,30 @@
         </div>
     </div>
 
+    <script>
+        // Call only after consent checks and account filtering are configured.
+        // Keep Auto ads off for this page so only these two units can appear.
+        function enableHomepageAds(performanceSlot, bottomSlot) {
+            const client = document.querySelector('meta[name="google-adsense-account"]').content;
+            const units = document.querySelectorAll('.homepage-ad');
+            const slots = [performanceSlot, bottomSlot];
+            if (!/^ca-pub-[0-9]{16}$/.test(client) ||
+                !slots.every(id => /^[0-9]+$/.test(id)) || !units[0].hidden) return;
+
+            const loader = document.createElement('script');
+            loader.async = true;
+            loader.crossOrigin = 'anonymous';
+            loader.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + client;
+            units.forEach((unit, index) => {
+                const ad = unit.querySelector('ins');
+                ad.dataset.adClient = client;
+                ad.dataset.adSlot = slots[index];
+                unit.hidden = false;
+                (window.adsbygoogle = window.adsbygoogle || []).push({});
+            });
+            document.head.appendChild(loader);
+        }
+    </script>
     <script src="script.js"></script>
 </body>
 </html>
