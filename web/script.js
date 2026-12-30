@@ -483,3 +483,37 @@ function switchModrinthTab(tab) {
     }
 })();
 
+// Call only after consent checks and account filtering are configured.
+// Keep Auto ads off for this page so only these two units can appear.
+function enablePageAds(contentSlot, bottomSlot) {
+    const client = document.querySelector('meta[name="google-adsense-account"]').content;
+    const units = document.querySelectorAll('.site-ad');
+    const slots = [contentSlot, bottomSlot];
+    if (units.length !== 2 || !/^ca-pub-[0-9]{16}$/.test(client) ||
+        !slots.every(id => /^[0-9]+$/.test(id)) || !units[0].hidden) return;
+
+    const loader = document.createElement('script');
+    loader.async = true;
+    loader.crossOrigin = 'anonymous';
+    loader.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + client;
+    units.forEach((unit, index) => {
+        const ad = unit.querySelector('ins');
+        ad.dataset.adClient = client;
+        ad.dataset.adSlot = slots[index];
+        unit.hidden = false;
+        (window.adsbygoogle = window.adsbygoogle || []).push({});
+    });
+    document.head.appendChild(loader);
+}
+
+const heroPreviewButtons = document.querySelectorAll('[data-hero-preview]');
+for (const button of heroPreviewButtons) {
+    button.addEventListener('click', () => {
+        for (const option of heroPreviewButtons) {
+            const isSelected = option === button;
+            option.classList.toggle('active', isSelected);
+            option.setAttribute('aria-pressed', String(isSelected));
+            document.getElementById('hero-preview-' + option.dataset.heroPreview).hidden = !isSelected;
+        }
+    });
+}

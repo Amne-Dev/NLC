@@ -4,10 +4,10 @@
     <meta name="google-adsense-account" content="ca-pub-3420602742759334">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Ny-Luna Core — The Modern, Lightweight Minecraft Launcher</title>
+    <title>Ny-Luna | Minecraft Java Edition Launcher</title>
     
     <!-- SEO Meta Tags -->
-    <meta name="description" content="Ny-Luna Core is a modern, blazing-fast, and open-source Minecraft Java Edition launcher featuring 3D skin wardrobe customization, offline skin injection, 1-click Modrinth modpacks, and native Rust Slint UI.">
+    <meta name="description" content="An open-source Minecraft Java Edition launcher for Windows and Linux with separate installations, Modrinth browsing, and a 3D skin locker.">
     <meta name="keywords" content="Minecraft Launcher, Ny-Luna Core, NLC, Modrinth, Modded Minecraft, 3D Skin Wardrobe, Fabric, Forge, NeoForge, Quilt, Linux Minecraft Launcher, Open Source Launcher">
     <meta name="author" content="Amne-Dev">
     <meta name="theme-color" content="#1E2025">
@@ -19,16 +19,16 @@
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Ny-Luna Core">
     <meta property="og:url" content="https://web.get-nlc.tech/">
-    <meta property="og:title" content="Ny-Luna Core — The Modern, Lightweight Minecraft Launcher">
-    <meta property="og:description" content="Blazing-fast, open-source Minecraft launcher with 3D skin wardrobe, 1-click Modrinth modpacks, and offline skin injection.">
+    <meta property="og:title" content="Ny-Luna | Minecraft Java Edition Launcher">
+    <meta property="og:description" content="An open-source Minecraft Java Edition launcher for Windows and Linux with separate installations, Modrinth browsing, and a 3D skin locker.">
     <meta property="og:image" content="https://web.get-nlc.tech/preview.png">
 
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:site" content="@amne_dev">
     <meta name="twitter:url" content="https://web.get-nlc.tech/">
-    <meta name="twitter:title" content="Ny-Luna Core — The Modern, Lightweight Minecraft Launcher">
-    <meta name="twitter:description" content="Blazing-fast, open-source Minecraft launcher with 3D skin wardrobe, 1-click Modrinth modpacks, and offline skin injection.">
+    <meta name="twitter:title" content="Ny-Luna | Minecraft Java Edition Launcher">
+    <meta name="twitter:description" content="An open-source Minecraft Java Edition launcher for Windows and Linux with separate installations, Modrinth browsing, and a 3D skin locker.">
     <meta name="twitter:image" content="https://web.get-nlc.tech/preview.png">
 
     <!-- Favicon & PWA -->
@@ -54,7 +54,7 @@
             "price": "0",
             "priceCurrency": "USD"
           },
-          "description": "High-performance open-source Minecraft Java Edition launcher with native Rust Slint UI, 3D skin wardrobe with offline injection, 1-click Modrinth modpacks, and zero telemetry.",
+          "description": "An open-source Minecraft Java Edition launcher for Windows and Linux with separate installations, Modrinth browsing, and a 3D skin locker.",
           "downloadUrl": "https://github.com/Amne-Dev/NLC/releases/latest",
           "image": "https://web.get-nlc.tech/preview.png",
           "screenshot": "https://web.get-nlc.tech/preview.png",
@@ -64,7 +64,7 @@
           "@type": "WebSite",
           "url": "https://web.get-nlc.tech/",
           "name": "Ny-Luna Core",
-          "description": "The Modern, Lightweight Minecraft Java Edition Launcher"
+          "description": "Minecraft Java Edition launcher for Windows and Linux"
         }
       ]
     }
@@ -151,9 +151,8 @@
     <!-- Hero Section -->
     <header class="hero" id="hero">
         <div class="hero-content">
-            <span class="pixel-badge blue">NEXT-GEN MINECRAFT CLIENT</span>
             <h1>The Better Way to Play <span class="accent">Minecraft</span>.</h1>
-            <p class="hero-subtitle">Blazing fast startup, zero telemetry, and a sleek Neo interface. Experience an interactive 3D skin locker, 1-click Modrinth modpacks, and offline skin injection out of the box.</p>
+            <p class="hero-subtitle">A Minecraft Java Edition launcher for Windows and Linux. Keep separate installations, browse Modrinth, and preview skins in a 3D locker.</p>
             <div class="cta-group">
                 <a href="#download" class="btn-primary btn-trigger-download">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
@@ -179,10 +178,16 @@
                     <div class="dots">
                         <span></span><span></span><span></span>
                     </div>
-                    <div class="window-title">Ny-Luna — Minecraft Java Edition</div>
+                    <div class="window-tabs hero-preview-switcher" role="group" aria-label="Launcher preview mode">
+                        <button class="tab-btn active" type="button" data-hero-preview="server" aria-pressed="true" aria-controls="hero-preview-server hero-preview-classic">Server Mode</button>
+                        <button class="tab-btn" type="button" data-hero-preview="classic" aria-pressed="false" aria-controls="hero-preview-server hero-preview-classic">Classic Mode</button>
+                    </div>
                     <div style="width: 40px;"></div>
                 </div>
-                <img src="preview.png" alt="Ny-Luna Java Edition Interface" class="window-img" fetchpriority="high" loading="eager" width="1920" height="1080">
+                <div class="launcher-screenshot">
+                    <img id="hero-preview-server" src="preview.png" alt="Ny-Luna in Server Mode with a saved server ready to launch" class="window-img" fetchpriority="high" width="1920" height="1040">
+                    <img id="hero-preview-classic" src="img/classic-mode.png" alt="Ny-Luna in Classic Mode with an installation selected and the Play button visible" class="window-img" hidden decoding="async" width="1920" height="1040">
+                </div>
             </div>
         </div>
     </header>
@@ -191,26 +196,25 @@
     <section id="locker" class="showcase-section alt-bg">
         <div class="showcase-container">
             <div class="showcase-info">
-                <span class="pixel-badge">3D LOCKER & SKIN ENGINE</span>
-                <h2>Real-Time 3D Wardrobe & Local Skin Injection</h2>
-                <p class="lead">Express yourself with complete control over your character's look. Inspect your skin in real time on an interactive 3D stage, manage wardrobe presets, and see your custom skin even in offline sessions.</p>
+                <h2>Skin locker</h2>
+                <p class="lead">Preview skins in 3D, save wardrobe presets, and use a local skin in offline singleplayer.</p>
                 <ul class="showcase-features">
                     <li>
                         <span class="feature-check-icon"><i class="ri-check-line"></i></span>
-                        <div><strong>Interactive 3D Stage:</strong> Inspect skins with real-time pose controls (Stand, Front, and Back view) with dynamic lighting and pedestal shadows.</div>
+                        <div><strong>3D preview.</strong> Check how a skin looks from the front and back.</div>
                     </li>
                     
                     <li>
                         <span class="feature-check-icon"><i class="ri-check-line"></i></span>
-                        <div><strong>Saved Wardrobe Presets:</strong> Organize your skins in visual cards with instant 1-click equip, search filtering, and open-folder access.</div>
+                        <div><strong>Wardrobe presets.</strong> Search saved skins and equip one from the locker.</div>
                     </li>
                     <li>
                         <span class="feature-check-icon"><i class="ri-check-line"></i></span>
-                        <div><strong>Local Skin Injection:</strong> View custom skins locally during offline singleplayer sessions without relying on external skin services.</div>
+                        <div><strong>Offline skins.</strong> Select a local skin for your next singleplayer session.</div>
                     </li>
                     <li>
                         <span class="feature-check-icon"><i class="ri-check-line"></i></span>
-                        <div><strong>Wallpaper Studio & Skin Stealer:</strong> Customize launcher backgrounds from scenic wallpapers and clone public skins by username in seconds.</div>
+                        <div><strong>Wallpapers and public skins.</strong> Change the launcher background or look up a public skin by username.</div>
                     </li>
                 </ul>
             </div>
@@ -223,7 +227,9 @@
                         <div class="window-title">Locker & Customization</div>
                         <div style="width: 40px;"></div>
                     </div>
-                    <img src="img/locker.png" alt="Ny-Luna Locker and 3D Skin Studio" class="window-img" loading="lazy" decoding="async" width="1920" height="1080">
+                    <div class="launcher-screenshot">
+    <img src="img/locker.png" alt="Ny-Luna Locker and 3D Skin Studio" class="window-img" loading="lazy" decoding="async" width="1920" height="1040">
+                    </div>
                 </div>
             </div>
         </div>
@@ -244,27 +250,28 @@
                         </div>
                         <div class="window-title">Modrinth Network</div>
                     </div>
-                    <img id="img-modpacks" src="img/modpacks.png" alt="Ny-Luna Modrinth Modpack Discovery" class="window-img" loading="lazy" decoding="async" width="1920" height="1080">
-                    <img id="img-mods" src="img/mods.png" alt="Ny-Luna Modrinth Mods Browser" class="window-img" style="display: none;" loading="lazy" decoding="async" width="1920" height="1080">
+                    <div class="launcher-screenshot">
+    <img id="img-modpacks" src="img/modpacks.png" alt="Ny-Luna Modrinth modpack browser" class="window-img" loading="lazy" decoding="async" width="1920" height="1040">
+                        <img id="img-mods" src="img/mods.png" alt="Ny-Luna Modrinth Mods Browser" class="window-img" style="display: none;" loading="lazy" decoding="async" width="1920" height="1040">
+                    </div>
                 </div>
             </div>
             <div class="showcase-info">
-                <span class="pixel-badge cyan">MODRINTH NETWORK INTEGRATION</span>
-                <h2>Discover & Launch Modpacks in 1 Click</h2>
-                <p class="lead">Skip the hassle of visiting external sites and manually dragging `.jar` files into directories. Discover, download, and launch hundreds of community-loved modpacks directly from the Modrinth Network.</p>
+                <h2>Mods and modpacks from Modrinth</h2>
+                <p class="lead">Browse Modrinth from the launcher and install mods or modpacks into your Minecraft installations.</p>
                 <ul class="showcase-features cyan">
                     <li>
                         <span class="feature-check-icon"><i class="ri-check-line"></i></span>
-                        <div><strong>Instant 1-Click Installs:</strong> Fabulously Optimized, Cobblemon, Better MC, Sodium Plus, Prominence II, and hundreds more.</div>
+                        <div><strong>Modpacks.</strong> Browse projects such as Fabulously Optimized and Better MC.</div>
                     </li>
                     
                     <li>
                         <span class="feature-check-icon"><i class="ri-check-line"></i></span>
-                        <div><strong>Smart Mod Manager:</strong> Inspect every mod bundled in a modpack and toggle individual mods ON or OFF with responsive switches.</div>
+                        <div><strong>Mod management.</strong> See which mods are installed and enable or disable them individually.</div>
                     </li>
                     <li>
                         <span class="feature-check-icon"><i class="ri-check-line"></i></span>
-                        <div><strong>Integrated Loader Filters:</strong> Seamlessly filter by Fabric, Forge, Quilt, or NeoForge with instant keyword search.</div>
+                        <div><strong>Search and filters.</strong> Find projects by name and filter by mod loader.</div>
                     </li>
                     
                 </ul>
@@ -272,7 +279,7 @@
         </div>
     </section>
 
-    <aside class="homepage-ad" id="ad-before-performance" aria-label="Advertisement" hidden>
+    <aside class="site-ad" id="ad-before-performance" aria-label="Advertisement" hidden>
         <span>Advertisement</span>
         <ins class="adsbygoogle" style="display:block" data-ad-format="horizontal"
              data-tag-for-age-treatment="1"></ins>
@@ -282,101 +289,69 @@
     <section id="benchmarks" class="benchmarks-section">
         <div class="section-header">
             <span class="pixel-badge blue">PERFORMANCE & TRANSPARENCY</span>
-            <h2>How Does Ny-Luna Compare?</h2>
-            <p>Ny-Luna 4.2.0 and Prism Launcher 12.0.0 in separate sessions on the same Windows PC. Each result is the median of six runs. Lower is better for both measures.</p>
+            <h2>Launcher benchmarks</h2>
+            <p>Ny-Luna 4.2.0, SKlauncher 3.2.18 and the official Minecraft Launcher (Windows package 2.6.2.0). Results are medians of three launches per launcher or preset on December 29, 2026. Lower is better.</p>
         </div>
-        <div class="benchmark-cards-grid">
-            <div class="benchmark-card">
-                <div class="benchmark-badge">Ny-Luna · Quality</div>
-                <h3 class="benchmark-title">Warm startup</h3>
-                <div class="benchmark-stat-main">0.98 <span class="unit">s</span></div>
-                <div class="benchmark-sub">Time to the launcher window after a warm-up run.</div>
-                <div class="benchmark-bars">
-                    <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">NLC Quality</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 100.0%;"></div></div>
-                        <span class="benchmark-bar-val">0.98 s</span>
-                    </div>
-                    <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">NLC Performance</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 70.0%;"></div></div>
-                        <span class="benchmark-bar-val">0.69 s</span>
-                    </div>
-                    <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">Prism 12</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 54.9%;"></div></div>
-                        <span class="benchmark-bar-val">0.54 s</span>
-                    </div>
-                </div>
-            </div>
-            <div class="benchmark-card">
-                <div class="benchmark-badge">Ny-Luna · Quality</div>
-                <h3 class="benchmark-title">Idle memory</h3>
-                <div class="benchmark-stat-main">152.3 <span class="unit">MiB</span></div>
-                <div class="benchmark-sub">Average working set across the launcher and its child processes.</div>
-                <div class="benchmark-bars">
-                    <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">NLC Quality</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 100.0%;"></div></div>
-                        <span class="benchmark-bar-val">152.3 MiB</span>
-                    </div>
-                    <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">NLC Performance</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 58.6%;"></div></div>
-                        <span class="benchmark-bar-val">89.3 MiB</span>
-                    </div>
-                    <div class="benchmark-bar-row">
-                        <span class="benchmark-bar-name">Prism 12</span>
-                        <div class="benchmark-bar-track"><div class="benchmark-bar-fill" style="width: 40.0%;"></div></div>
-                        <span class="benchmark-bar-val">61.0 MiB</span>
-                    </div>
-                </div>
-            </div>
-            <div class="benchmark-card">
-                <div class="benchmark-badge">Windows 10 Pro · Core i5-4670S</div>
-                <h3 class="benchmark-title">How we tested</h3>
-                <p class="benchmark-sub">We timed Ny-Luna until its Play screen appeared and Prism until its main window opened, including automatic dismissal of Quick Setup. These milestones can differ in how much work remains.</p>
-                <p class="benchmark-sub">We maximized each window, waited six seconds and sampled memory for six seconds. Ny-Luna used an offline profile with startup updates and Discord integration off. Minecraft stayed closed.</p>
-                <a class="benchmark-download" href="launcher-trials.csv" download>Download all 18 trials (CSV)</a>
-            </div>
-        </div>
-
-        <!-- Comprehensive Comparison Matrix Table -->
-        <div class="comparison-table-wrapper">
+        <p class="comparison-scroll-hint" id="comparison-scroll-hint">Scroll sideways to see all launchers.</p>
+        <div class="comparison-table-wrapper" tabindex="0" role="region" aria-label="Launcher benchmark and feature comparison" aria-describedby="comparison-scroll-hint benchmark-method">
             <table class="comparison-table">
                 <thead>
                     <tr>
-                        <th style="min-width: 220px;">Feature / Metric</th>
-                        <th class="col-highlight" style="min-width: 180px;">
-                            Ny-Luna (NLC)
+                        <th scope="col">Feature / Metric</th>
+                        <th class="col-highlight" scope="col">
+                            Ny-Luna <small>Performance</small>
                         </th>
-                        <th style="min-width: 150px;">Official Launcher</th>
-                        <th style="min-width: 140px;">Prism Launcher</th>
-                        <th style="min-width: 140px;">SKlauncher</th>
-                        <th style="min-width: 140px;">TLauncher</th>
+                        <th class="col-highlight" scope="col">Ny-Luna <small>Quality</small></th>
+                        <th scope="col">Official Launcher <small>2.6.2.0</small></th>
+                        <th scope="col">Prism 12.0.0 <small>Dec 16 test</small></th>
+                        <th scope="col">SKlauncher <small>3.2.18</small></th>
+                        <th scope="col">TLauncher</th>
                     </tr>
                 </thead>
                 <tbody>
-                    <tr>
-                        <td><div class="table-feature-title">Warm startup</div></td>
-                        <td class="col-highlight">Quality 0.98 s<br>Performance 0.69 s</td>
+                    <tr class="benchmark-result">
+                        <th scope="row">First visible window</th>
+                        <td class="col-highlight">0.34 s</td>
+                        <td class="col-highlight">0.77 s</td>
+                        <td>6.89 s</td>
+                        <td>0.14 s</td>
+                        <td>2.06 s</td>
                         <td>Untested</td>
-                        <td>0.54 s</td>
+                    </tr>
+                    <tr class="benchmark-result">
+                        <th scope="row">Resident memory</th>
+                        <td class="col-highlight">85.8 MiB</td>
+                        <td class="col-highlight">159.2 MiB</td>
+                        <td>892.4 MiB</td>
+                        <td>64.9 MiB</td>
+                        <td>357.8 MiB</td>
                         <td>Untested</td>
+                    </tr>
+                    <tr class="benchmark-result">
+                        <th scope="row">Private committed memory</th>
+                        <td class="col-highlight">55.0 MiB</td>
+                        <td class="col-highlight">251.3 MiB</td>
+                        <td>938.0 MiB</td>
+                        <td>27.8 MiB</td>
+                        <td>451.2 MiB</td>
+                        <td>Untested</td>
+                    </tr>
+                    <tr class="benchmark-result">
+                        <th scope="row">CPU share</th>
+                        <td class="col-highlight">0.00%</td>
+                        <td class="col-highlight">0.00%</td>
+                        <td>28.92%</td>
+                        <td>0.00%</td>
+                        <td>0.16%</td>
                         <td>Untested</td>
                     </tr>
                     <tr>
-                        <td><div class="table-feature-title">Idle memory</div></td>
-                        <td class="col-highlight">Quality 152.3 MiB<br>Performance 89.3 MiB</td>
-                        <td>Untested</td>
-                        <td>61.0 MiB</td>
-                        <td>Untested</td>
-                        <td>Untested</td>
-                    </tr>
-                    <tr>
-                        <td>
+                        <th scope="row">
                             <div class="table-feature-title">Modrinth 1-Click Discovery</div>
                             <div class="table-feature-sub">In-app modpack & mod browser with auto-linking</div>
+                        </th>
+                        <td class="col-highlight">
+                            <span class="pill-status success"><i class="ri-check-line"></i> Built-in 1-Click</span>
                         </td>
                         <td class="col-highlight">
                             <span class="pill-status success"><i class="ri-check-line"></i> Built-in 1-Click</span>
@@ -387,9 +362,12 @@
                         <td><span class="pill-status warning">Limited</span></td>
                     </tr>
                     <tr>
-                        <td>
+                        <th scope="row">
                             <div class="table-feature-title">3D Skin Locker & Presets</div>
                             <div class="table-feature-sub">Interactive 3D model, pose controls, and preset cards</div>
+                        </th>
+                        <td class="col-highlight">
+                            <span class="pill-status success"><i class="ri-check-line"></i> Full 3D Studio</span>
                         </td>
                         <td class="col-highlight">
                             <span class="pill-status success"><i class="ri-check-line"></i> Full 3D Studio</span>
@@ -400,9 +378,12 @@
                         <td><span class="pill-status neutral">Web-linked</span></td>
                     </tr>
                     <tr>
-                        <td>
+                        <th scope="row">
                             <div class="table-feature-title">Offline Skin Injection</div>
                             <div class="table-feature-sub">Local skin rendering without internet or auth servers</div>
+                        </th>
+                        <td class="col-highlight">
+                            <span class="pill-status success"><i class="ri-check-line"></i> Yes (Local)</span>
                         </td>
                         <td class="col-highlight">
                             <span class="pill-status success"><i class="ri-check-line"></i> Yes (Local)</span>
@@ -413,9 +394,12 @@
                         <td><span class="pill-status warning">Skin Server</span></td>
                     </tr>
                     <tr>
-                        <td>
+                        <th scope="row">
                             <div class="table-feature-title">Individual Mod ON/OFF Toggles</div>
                             <div class="table-feature-sub">Disable specific mods without deleting files</div>
+                        </th>
+                        <td class="col-highlight">
+                            <span class="pill-status success"><i class="ri-check-line"></i> 1-Click Toggle</span>
                         </td>
                         <td class="col-highlight">
                             <span class="pill-status success"><i class="ri-check-line"></i> 1-Click Toggle</span>
@@ -426,9 +410,12 @@
                         <td><span class="pill-status danger"><i class="ri-close-line"></i> Manual</span></td>
                     </tr>
                     <tr>
-                        <td>
+                        <th scope="row">
                             <div class="table-feature-title">Privacy & Telemetry</div>
                             <div class="table-feature-sub">User tracking and background analytics</div>
+                        </th>
+                        <td class="col-highlight">
+                            <span class="pill-status success"><i class="ri-shield-check-line"></i> Zero Trackers</span>
                         </td>
                         <td class="col-highlight">
                             <span class="pill-status success"><i class="ri-shield-check-line"></i> Zero Trackers</span>
@@ -439,9 +426,12 @@
                         <td><span class="pill-status danger"><i class="ri-alarm-warning-line"></i> Spyware Concerns</span></td>
                     </tr>
                     <tr>
-                        <td>
+                        <th scope="row">
                             <div class="table-feature-title">Ad-Free Experience</div>
                             <div class="table-feature-sub">Sponsored banners, popups, and injected promotions</div>
+                        </th>
+                        <td class="col-highlight">
+                            <span class="pill-status success"><i class="ri-shield-check-line"></i> 100% Ad-Free</span>
                         </td>
                         <td class="col-highlight">
                             <span class="pill-status success"><i class="ri-shield-check-line"></i> 100% Ad-Free</span>
@@ -452,9 +442,12 @@
                         <td><span class="pill-status danger"><i class="ri-alarm-warning-line"></i> Heavy Ads & Popups</span></td>
                     </tr>
                     <tr>
-                        <td>
+                        <th scope="row">
                             <div class="table-feature-title">Open Source Codebase</div>
                             <div class="table-feature-sub">Transparent, auditable code maintained by community</div>
+                        </th>
+                        <td class="col-highlight">
+                            <span class="pill-status success"><i class="ri-check-line"></i> 100% Open Source</span>
                         </td>
                         <td class="col-highlight">
                             <span class="pill-status success"><i class="ri-check-line"></i> 100% Open Source</span>
@@ -466,6 +459,13 @@
                     </tr>
                 </tbody>
             </table>
+        </div>
+        <div class="benchmark-method" id="benchmark-method">
+            <h3>How we tested</h3>
+            <p>Startup ends at the first visible window, which may be a splash screen. Memory and CPU were sampled 20–40 seconds after it appeared. Windows 10, Core i5-4670S and 8 GB RAM. No game was running.</p>
+            <p>Ny-Luna used fresh offline profiles with startup updates and Discord integration disabled. Quality had animations enabled. Performance had them disabled. Window sizes and background activity varied.</p>
+            <p>Prism's December 16 results are from five warm launches with a different sampling window. The downloadable samples cover the December 29 tests.</p>
+            <a class="benchmark-download" href="launcher-samples-2026-12-29.csv" download>Download all 476 samples (CSV)</a>
         </div>
     </section>
 
@@ -561,41 +561,57 @@
         </div>
     </section>
 
-    <!-- Core Features Grid -->
-    <section id="features" class="features">
-        <div class="feature-card">
-            <div class="icon"><i class="ri-flashlight-line"></i></div>
-            <h3>Instant Game Launch</h3>
-            <p>Opens in the blink of an eye with zero lag, so you can jump right into your world without waiting.</p>
-        </div>
-        <div class="feature-card">
-            <div class="icon"><i class="ri-tools-line"></i></div>
-            <h3>All Loaders Supported</h3>
-            <p>Play Vanilla, Fabric, Forge, or NeoForge with one click. Everything is set up automatically for you.</p>
-        </div>
-        <div class="feature-card">
-            <div class="icon"><i class="ri-t-shirt-line"></i></div>
-            <h3>Custom Skins Everywhere</h3>
-            <p>Use Microsoft, Ely.by, or offline skins. Your skin always shows up in-game even when playing offline.</p>
-        </div>
-        <div class="feature-card">
-            <div class="icon"><i class="ri-palette-line"></i></div>
-            <h3>Make It Yours</h3>
-            <p>Choose scenic wallpapers, pick real Minecraft block icons for your profiles, and show your status on Discord.</p>
-        </div>
-        <div class="feature-card">
-            <div class="icon"><i class="ri-shield-keyhole-line"></i></div>
-            <h3>Clean & Private</h3>
-            <p>The launcher has no ads, trackers, or bloatware. Your accounts and files stay completely safe on your own PC.</p>
-        </div>
-        <div class="feature-card">
-            <div class="icon"><i class="ri-terminal-box-line"></i></div>
-            <h3>Works Everywhere</h3>
-            <p>Runs smoothly on Windows and Linux with the same speed, look, and features across both systems.</p>
-        </div>
+    <section id="features" class="features-text" aria-labelledby="features-heading">
+        <h2 id="features-heading">Launcher features</h2>
+        <dl>
+            <div>
+                <dt><i class="ri-flashlight-line" aria-hidden="true"></i><span>Quality and Performance presets</span></dt>
+                <dd>Choose Quality for animations or Performance to reduce launcher memory use.</dd>
+            </div>
+            <div>
+                <dt><i class="ri-tools-line" aria-hidden="true"></i><span>Vanilla and modded installations</span></dt>
+                <dd>Set up separate installations for Vanilla, Fabric, Forge, and NeoForge.</dd>
+            </div>
+            <div>
+                <dt><i class="ri-user-line" aria-hidden="true"></i><span>Account options</span></dt>
+                <dd>Add a Microsoft or Ely.by account, or use an offline profile.</dd>
+            </div>
+            <div>
+                <dt><i class="ri-palette-line" aria-hidden="true"></i><span>Launcher appearance</span></dt>
+                <dd>Choose a wallpaper, set icons for your profiles, and turn Discord activity sharing on or off.</dd>
+            </div>
+            <div>
+                <dt><i class="ri-shield-keyhole-line" aria-hidden="true"></i><span>Privacy controls</span></dt>
+                <dd>Choose whether friends can see your current server or join you. See the <a href="privacy.html">privacy policy</a> for details.</dd>
+            </div>
+            <div>
+                <dt><i class="ri-terminal-box-line" aria-hidden="true"></i><span>Windows and Linux</span></dt>
+                <dd>Download a Windows installer or the x86-64 AppImage for Linux.</dd>
+            </div>
+        </dl>
     </section>
 
-    <aside class="homepage-ad" id="ad-bottom" aria-label="Advertisement" hidden>
+    <section id="social" class="features-text social-section" aria-labelledby="social-heading">
+        <h2 id="social-heading">Friends and messages</h2>
+        <p>Friends is optional. Enable it to add people by their exact Friends ID, chat, share screenshots, or join a friend who has shared their server.</p>
+        <dl>
+            <div>
+                <dt><i class="ri-shield-keyhole-line" aria-hidden="true"></i><span>Server sharing starts private</span></dt>
+                <dd>Keep multiplayer activity hidden, show that you’re playing without revealing the address, or share a public server with accepted friends.</dd>
+            </div>
+            <div>
+                <dt><i class="ri-lock-line" aria-hidden="true"></i><span>Messages are encrypted</span></dt>
+                <dd>Chat and screenshots are encrypted between devices. Your history stays on your device. The relay can see delivery metadata and may temporarily hold encrypted messages until delivery or expiry.</dd>
+            </div>
+            <div>
+                <dt><i class="ri-user-settings-line" aria-hidden="true"></i><span>Account linking is optional</span></dt>
+                <dd>Use a Friends ID on its own or link it to Microsoft or Ely.by to recover it on another device.</dd>
+            </div>
+        </dl>
+        <a href="privacy.html">Read the privacy policy</a>
+    </section>
+
+    <aside class="site-ad" id="ad-bottom" aria-label="Advertisement" hidden>
         <span>Advertisement</span>
         <ins class="adsbygoogle" style="display:block" data-ad-format="horizontal"
              data-tag-for-age-treatment="1"></ins>
@@ -621,7 +637,7 @@
         <div class="modal-card">
             <div class="modal-header">
                 <div>
-                    <h3 id="modal-title">Select Ny-Luna Release</h3>
+                    <h3 id="modal-title">Download Ny-Luna</h3>
                     <p class="modal-subtitle">Choose the edition best suited for your operating system.</p>
                 </div>
                 <button class="modal-close" id="modal-close" aria-label="Close modal">&times;</button>
@@ -629,12 +645,12 @@
             <div class="modal-options">
                 <!-- Windows Latest Version Card -->
                 <div class="download-option-card recommended">
-                    <div class="badge-recommended">WINDOWS (RECOMMENDED)</div>
+                    <div class="badge-recommended">Windows</div>
                     <div class="option-header">
                         <h4>Ny-Luna Core <span class="version-tag">v4.2.0</span></h4>
                         <span class="engine-tag">Rust Core + Slint Native UI</span>
                     </div>
-                    <p class="option-desc">The next-generation client. Blazing-fast startup, 3D skin wardrobe with offline injection, isolated modpacks, and dynamic theme accents.</p>
+                    <p class="option-desc">Choose the standard installer or download the offline installer for a PC with limited internet access.</p>
                     <div class="option-actions">
                         <a href="https://github.com/Amne-Dev/NLC/releases/latest/download/NLCSetup.exe" class="btn-modal-primary">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
@@ -648,31 +664,31 @@
 
                 <!-- Linux AppImage Card -->
                 <div class="download-option-card">
-                    <div class="badge-recommended">LINUX (X86_64)</div>
+                    <div class="badge-recommended">Linux (x86-64)</div>
                     <div class="option-header">
                         <h4>Ny-Luna Core AppImage <span class="version-tag">v4.2.0</span></h4>
                         <span class="engine-tag">Universal Linux AppImage</span>
                     </div>
-                    <p class="option-desc">Runs natively on Arch, Debian, Ubuntu, Fedora, and modern distributions. Self-contained, portable, with Wayland & X11 support.</p>
+                    <p class="option-desc">Download the AppImage and follow the Linux guide for dependencies and setup.</p>
                     <div class="option-actions">
                         <a href="https://github.com/Amne-Dev/NLC/releases/latest/download/NewLauncher-4.2.0-x86_64.AppImage" class="btn-modal-primary">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                             AppImage
                         </a>
                         <a href="getting-started.html" class="btn-modal-secondary">
-                            Linux Guide (AUR / Flatpak)
+                            Linux setup guide
                         </a>
                     </div>
                 </div>
 
                 <!-- Legacy Version Card -->
                 <div class="download-option-card">
-                    <div class="badge-legacy">LEGACY EDITION</div>
+                    <div class="badge-legacy">Legacy Windows release</div>
                     <div class="option-header">
                         <h4>Ny-Luna Legacy <span class="version-tag">v2.7.0</span></h4>
                         <span class="engine-tag">Classic Tkinter GUI</span>
                     </div>
-                    <p class="option-desc">The classic lightweight edition. Compatible with older Windows environments and machines that do not support modern GPU shaders.</p>
+                    <p class="option-desc">Older Windows release with the classic interface.</p>
                     <div class="option-actions">
                         <a href="https://github.com/Amne-Dev/NLC/releases/download/v2.7/NLCSetup.exe" class="btn-modal-secondary">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
@@ -687,30 +703,6 @@
         </div>
     </div>
 
-    <script>
-        // Call only after consent checks and account filtering are configured.
-        // Keep Auto ads off for this page so only these two units can appear.
-        function enableHomepageAds(performanceSlot, bottomSlot) {
-            const client = document.querySelector('meta[name="google-adsense-account"]').content;
-            const units = document.querySelectorAll('.homepage-ad');
-            const slots = [performanceSlot, bottomSlot];
-            if (!/^ca-pub-[0-9]{16}$/.test(client) ||
-                !slots.every(id => /^[0-9]+$/.test(id)) || !units[0].hidden) return;
-
-            const loader = document.createElement('script');
-            loader.async = true;
-            loader.crossOrigin = 'anonymous';
-            loader.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + client;
-            units.forEach((unit, index) => {
-                const ad = unit.querySelector('ins');
-                ad.dataset.adClient = client;
-                ad.dataset.adSlot = slots[index];
-                unit.hidden = false;
-                (window.adsbygoogle = window.adsbygoogle || []).push({});
-            });
-            document.head.appendChild(loader);
-        }
-    </script>
     <script src="script.js"></script>
 </body>
 </html>
