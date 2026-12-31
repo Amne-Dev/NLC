@@ -4520,9 +4520,20 @@ def handle_launch_game(payload: Dict[str, Any]) -> Dict[str, Any]:
             if sys.platform == "win32":
                 creationflags = 0x08000000  # CREATE_NO_WINDOW
 
+            game_env = None
+            if sys.platform.startswith("linux") and getattr(sys, "frozen", False):
+                # Java and its native graphics libraries need the host library search path.
+                game_env = os.environ.copy()
+                original_library_path = game_env.pop("LD_LIBRARY_PATH_ORIG", None)
+                if original_library_path:
+                    game_env["LD_LIBRARY_PATH"] = original_library_path
+                else:
+                    game_env.pop("LD_LIBRARY_PATH", None)
+
             proc = subprocess.Popen(
                 command,
                 cwd=target_dir,
+                env=game_env,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
