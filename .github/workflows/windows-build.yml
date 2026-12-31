@@ -207,7 +207,7 @@ jobs:
           Publisher: Amne-Dev
           PublisherUrl: https://github.com/Amne-Dev
           PackageName: NLC
-          PackageUrl: https://web.get-nlc.tech/
+          PackageUrl: https://nlc.amne.dev/
           License: BSD 3-Clause License
           LicenseUrl: https://raw.githubusercontent.com/Amne-Dev/NLC/main/LICENSE
           ShortDescription: A Minecraft launcher for managing accounts, installations, mods, and skins.
