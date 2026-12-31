@@ -31,7 +31,7 @@ from nlc.core.updater import apply_patch
 
 
 APP_NAME = "Ny-Luna Core"
-APP_VERSION = "4.2.0"
+APP_VERSION = "4.2.1"
 APP_PUBLISHER = "@amne-dev on github"
 APP_EXE = "NyLuna.exe"
 LEGACY_EXE = "NewLauncher.exe"
