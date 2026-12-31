@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ny-Luna 4.2.0 launcher benchmarks</title>
+    <meta name="description" content="Ny-Luna, SKlauncher and Minecraft Launcher startup and memory measurements with raw samples and test methodology.">
+    <link rel="canonical" href="https://nlc.amne.dev/benchmarks.html">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav>
+        <div class="logo">
+            <a href="index.html" style="text-decoration: none; color: inherit; display: flex; align-items: center; gap: 10px;">
+                <img src="logo.png" alt="Ny-Luna Logo" class="logo-icon-img">
+                <svg class="logo-wordmark-svg" viewBox="0 0 42 10" xmlns="http://www.w3.org/2000/svg" aria-label="Ny-Luna"><g fill="#6b2650"><rect x="1" y="1" width="1" height="1"/><rect x="5" y="1" width="1" height="1"/><rect x="1" y="2" width="1" height="1"/><rect x="2" y="2" width="1" height="1"/><rect x="5" y="2" width="1" height="1"/><rect x="1" y="3" width="1" height="1"/><rect x="2" y="3" width="1" height="1"/><rect x="5" y="3" width="1" height="1"/><rect x="1" y="4" width="1" height="1"/><rect x="3" y="4" width="1" height="1"/><rect x="5" y="4" width="1" height="1"/><rect x="1" y="5" width="1" height="1"/><rect x="4" y="5" width="1" height="1"/><rect x="5" y="5" width="1" height="1"/><rect x="1" y="6" width="1" height="1"/><rect x="4" y="6" width="1" height="1"/><rect x="5" y="6" width="1" height="1"/><rect x="1" y="7" width="1" height="1"/><rect x="5" y="7" width="1" height="1"/><rect x="7" y="3" width="1" height="1"/><rect x="11" y="3" width="1" height="1"/><rect x="7" y="4" width="1" height="1"/><rect x="11" y="4" width="1" height="1"/><rect x="7" y="5" width="1" height="1"/><rect x="11" y="5" width="1" height="1"/><rect x="7" y="6" width="1" height="1"/><rect x="11" y="6" width="1" height="1"/><rect x="8" y="7" width="1" height="1"/><rect x="9" y="7" width="1" height="1"/><rect x="10" y="7" width="1" height="1"/><rect x="11" y="7" width="1" height="1"/><rect x="11" y="8" width="1" height="1"/><rect x="7" y="9" width="1" height="1"/><rect x="8" y="9" width="1" height="1"/><rect x="9" y="9" width="1" height="1"/><rect x="10" y="9" width="1" height="1"/><rect x="13" y="4" width="1" height="1"/><rect x="14" y="4" width="1" height="1"/><rect x="15" y="4" width="1" height="1"/><rect x="16" y="4" width="1" height="1"/><rect x="17" y="4" width="1" height="1"/><rect x="19" y="1" width="1" height="1"/><rect x="19" y="2" width="1" height="1"/><rect x="19" y="3" width="1" height="1"/><rect x="19" y="4" width="1" height="1"/><rect x="19" y="5" width="1" height="1"/><rect x="19" y="6" width="1" height="1"/><rect x="19" y="7" width="1" height="1"/><rect x="20" y="7" width="1" height="1"/><rect x="21" y="7" width="1" height="1"/><rect x="22" y="7" width="1" height="1"/><rect x="23" y="7" width="1" height="1"/><rect x="25" y="3" width="1" height="1"/><rect x="29" y="3" width="1" height="1"/><rect x="25" y="4" width="1" height="1"/><rect x="29" y="4" width="1" height="1"/><rect x="25" y="5" width="1" height="1"/><rect x="29" y="5" width="1" height="1"/><rect x="25" y="6" width="1" height="1"/><rect x="29" y="6" width="1" height="1"/><rect x="26" y="7" width="1" height="1"/><rect x="27" y="7" width="1" height="1"/><rect x="28" y="7" width="1" height="1"/><rect x="29" y="7" width="1" height="1"/><rect x="31" y="3" width="1" height="1"/><rect x="32" y="3" width="1" height="1"/><rect x="33" y="3" width="1" height="1"/><rect x="34" y="3" width="1" height="1"/><rect x="31" y="4" width="1" height="1"/><rect x="35" y="4" width="1" height="1"/><rect x="31" y="5" width="1" height="1"/><rect x="35" y="5" width="1" height="1"/><rect x="31" y="6" width="1" height="1"/><rect x="35" y="6" width="1" height="1"/><rect x="31" y="7" width="1" height="1"/><rect x="35" y="7" width="1" height="1"/><rect x="38" y="3" width="1" height="1"/><rect x="39" y="3" width="1" height="1"/><rect x="40" y="3" width="1" height="1"/><rect x="41" y="4" width="1" height="1"/><rect x="38" y="5" width="1" height="1"/><rect x="39" y="5" width="1" height="1"/><rect x="40" y="5" width="1" height="1"/><rect x="41" y="5" width="1" height="1"/><rect x="37" y="6" width="1" height="1"/><rect x="41" y="6" width="1" height="1"/><rect x="38" y="7" width="1" height="1"/><rect x="39" y="7" width="1" height="1"/><rect x="40" y="7" width="1" height="1"/><rect x="41" y="7" width="1" height="1"/></g><g fill="#ffffff"><rect x="0" y="0" width="1" height="1"/><rect x="4" y="0" width="1" height="1"/><rect x="0" y="1" width="1" height="1"/><rect x="1" y="1" width="1" height="1"/><rect x="4" y="1" width="1" height="1"/><rect x="0" y="2" width="1" height="1"/><rect x="1" y="2" width="1" height="1"/><rect x="4" y="2" width="1" height="1"/><rect x="0" y="3" width="1" height="1"/><rect x="2" y="3" width="1" height="1"/><rect x="4" y="3" width="1" height="1"/><rect x="0" y="4" width="1" height="1"/><rect x="3" y="4" width="1" height="1"/><rect x="4" y="4" width="1" height="1"/><rect x="0" y="5" width="1" height="1"/><rect x="3" y="5" width="1" height="1"/><rect x="4" y="5" width="1" height="1"/><rect x="0" y="6" width="1" height="1"/><rect x="4" y="6" width="1" height="1"/><rect x="6" y="2" width="1" height="1"/><rect x="10" y="2" width="1" height="1"/><rect x="6" y="3" width="1" height="1"/><rect x="10" y="3" width="1" height="1"/><rect x="6" y="4" width="1" height="1"/><rect x="10" y="4" width="1" height="1"/><rect x="6" y="5" width="1" height="1"/><rect x="10" y="5" width="1" height="1"/><rect x="7" y="6" width="1" height="1"/><rect x="8" y="6" width="1" height="1"/><rect x="9" y="6" width="1" height="1"/><rect x="10" y="6" width="1" height="1"/><rect x="10" y="7" width="1" height="1"/><rect x="6" y="8" width="1" height="1"/><rect x="7" y="8" width="1" height="1"/><rect x="8" y="8" width="1" height="1"/><rect x="9" y="8" width="1" height="1"/><rect x="12" y="3" width="1" height="1"/><rect x="13" y="3" width="1" height="1"/><rect x="14" y="3" width="1" height="1"/><rect x="15" y="3" width="1" height="1"/><rect x="16" y="3" width="1" height="1"/><rect x="18" y="0" width="1" height="1"/><rect x="18" y="1" width="1" height="1"/><rect x="18" y="2" width="1" height="1"/><rect x="18" y="3" width="1" height="1"/><rect x="18" y="4" width="1" height="1"/><rect x="18" y="5" width="1" height="1"/><rect x="18" y="6" width="1" height="1"/><rect x="19" y="6" width="1" height="1"/><rect x="20" y="6" width="1" height="1"/><rect x="21" y="6" width="1" height="1"/><rect x="22" y="6" width="1" height="1"/><rect x="24" y="2" width="1" height="1"/><rect x="28" y="2" width="1" height="1"/><rect x="24" y="3" width="1" height="1"/><rect x="28" y="3" width="1" height="1"/><rect x="24" y="4" width="1" height="1"/><rect x="28" y="4" width="1" height="1"/><rect x="24" y="5" width="1" height="1"/><rect x="28" y="5" width="1" height="1"/><rect x="25" y="6" width="1" height="1"/><rect x="26" y="6" width="1" height="1"/><rect x="27" y="6" width="1" height="1"/><rect x="28" y="6" width="1" height="1"/><rect x="30" y="2" width="1" height="1"/><rect x="31" y="2" width="1" height="1"/><rect x="32" y="2" width="1" height="1"/><rect x="33" y="2" width="1" height="1"/><rect x="30" y="3" width="1" height="1"/><rect x="34" y="3" width="1" height="1"/><rect x="30" y="4" width="1" height="1"/><rect x="34" y="4" width="1" height="1"/><rect x="30" y="5" width="1" height="1"/><rect x="34" y="5" width="1" height="1"/><rect x="30" y="6" width="1" height="1"/><rect x="34" y="6" width="1" height="1"/><rect x="37" y="2" width="1" height="1"/><rect x="38" y="2" width="1" height="1"/><rect x="39" y="2" width="1" height="1"/><rect x="40" y="3" width="1" height="1"/><rect x="37" y="4" width="1" height="1"/><rect x="38" y="4" width="1" height="1"/><rect x="39" y="4" width="1" height="1"/><rect x="40" y="4" width="1" height="1"/><rect x="36" y="5" width="1" height="1"/><rect x="40" y="5" width="1" height="1"/><rect x="37" y="6" width="1" height="1"/><rect x="38" y="6" width="1" height="1"/><rect x="39" y="6" width="1" height="1"/><rect x="40" y="6" width="1" height="1"/></g></svg>
+            </a>
+        </div>
+        <div class="nav-actions">
+            <a href="index.html#download" class="btn-nav btn-nav-mobile">Download</a>
+            <button class="nav-toggle" id="nav-toggle" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="nav-links">
+                <span class="hamburger-bar"></span>
+                <span class="hamburger-bar"></span>
+                <span class="hamburger-bar"></span>
+            </button>
+        </div>
+        <div class="links" id="nav-links">
+            <a href="index.html">Home</a>
+            <a href="getting-started.html">Getting Started</a>
+            <a href="wiki.html">Wiki</a>
+            <a href="faq.html">FAQ</a>
+            <a href="changelog.html">Changelog</a>
+            <a href="support.html">Support</a>
+            <a href="https://discord.gg/2CSGqYz9ms" target="_blank" rel="noopener">Discord</a>
+            <a href="https://github.com/Amne-Dev/NLC" target="_blank" rel="noopener">GitHub</a>
+            <a href="index.html#download" class="btn-nav btn-nav-desktop">Download</a>
+        </div>
+    </nav>
+<main class="terms-container">
+    <h1>Ny-Luna 4.2.0 launcher benchmarks</h1>
+    <p>Measured December 29, 2026 on Windows 10 with a Core i5-4670S and 8 GB RAM.</p>
+    <section>
+        <h2>Results and run-to-run variation</h2>
+        <p>Performance mode used about 46% less resident memory than Quality mode during the measurement window. SKlauncher had the widest startup spread. Its three launches ranged from 1.27 to 16.11 seconds.</p>
+        <div class="comparison-table-wrapper" tabindex="0" role="region" aria-label="Benchmark results, scroll sideways to see all columns">
+            <table class="comparison-table">
+                <thead><tr><th scope="col">Launcher</th><th scope="col">Median startup</th><th scope="col">Startup range</th><th scope="col">Median memory</th><th scope="col">Memory range</th></tr></thead>
+                <tbody><tr><th scope="row">NLC Performance</th><td>0.34 s</td><td>0.23–0.39 s</td><td>85.8 MiB</td><td>85.4–85.8 MiB</td></tr>
+<tr><th scope="row">NLC Quality</th><td>0.77 s</td><td>0.54–1.37 s</td><td>159.2 MiB</td><td>159.2–159.6 MiB</td></tr>
+<tr><th scope="row">SKlauncher 3.2.18</th><td>2.06 s</td><td>1.27–16.11 s</td><td>357.8 MiB</td><td>354.7–362.3 MiB</td></tr>
+<tr><th scope="row">Minecraft Launcher</th><td>6.89 s</td><td>5.95–11.14 s</td><td>892.4 MiB</td><td>841.6–945.5 MiB</td></tr>
+</tbody>
+            </table>
+        </div>
+    </section>
+    <section>
+        <h2>How we measured</h2>
+        <ol>
+            <li>Launch each launcher or preset three times. Record the first visible window, which can include a splash screen.</li>
+            <li>Sample the launcher and its child processes about twice a second from 20 to 40 seconds after the first window. Keep Minecraft closed.</li>
+            <li>Average resident memory within each run, then take the median of those three averages. Report the lowest and highest run averages alongside it.</li>
+        </ol>
+        <p>Resident memory sums working sets and can count shared pages more than once. Private committed memory is a separate measure. CPU counters measure activity during the sampling window. Background work can continue during that window.</p>
+        <p>Ny-Luna used offline profiles with startup update checks and Discord integration off. Quality had animations on. Performance had them off. Other launchers used their existing settings, and window sizes and background activity varied. Prism 12.0.0 was tested on December 16 using five warm launches and a different sampling window.</p>
+        <p><a href="launcher-samples-2026-12-29.csv" download>Download the 476 raw samples</a> or see the <a href="index.html#benchmarks">full comparison table</a> for CPU and private memory.</p>
+    </section>
+</main>
+<footer>
+        <p>&copy; 2026 Ny-Luna Project (NLC). Not affiliated with Mojang Studios or Microsoft. | <a href="terms.html">Terms of Service</a> | <a href="privacy.html">Privacy Policy</a></p>
+        <div class="footer-links">
+            <a href="index.html">Home</a>
+            <a href="getting-started.html">Getting Started</a>
+            <a href="wiki.html">Wiki</a>
+            <a href="faq.html">FAQ</a>
+            <a href="changelog.html">Changelog</a>
+            <a href="support.html">Support</a>
+            <a href="https://discord.gg/2CSGqYz9ms" target="_blank" rel="noopener">Discord Support</a>
+            <a href="https://github.com/Amne-Dev/NLC" target="_blank" rel="noopener">GitHub</a>
+        </div>
+    </footer>
+<script src="script.js"></script>
+</body>
+</html>

@@ -9,22 +9,22 @@
   <meta name="keywords" content="Download Ny-Luna, Install Minecraft Launcher, Linux Minecraft AppImage, Arch Linux Minecraft, Ubuntu Minecraft Setup">
   <meta name="theme-color" content="#1E2025">
   <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
-  <link rel="canonical" href="https://web.get-nlc.tech/getting-started.html">
+  <link rel="canonical" href="https://nlc.amne.dev/getting-started.html">
 
   <!-- Open Graph -->
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Ny-Luna Core">
-  <meta property="og:url" content="https://web.get-nlc.tech/getting-started.html">
+  <meta property="og:url" content="https://nlc.amne.dev/getting-started.html">
   <meta property="og:title" content="Getting Started &amp; Download Guide — Ny-Luna Core">
   <meta property="og:description" content="Step-by-step installation instructions for Ny-Luna Core on Windows and Linux.">
-  <meta property="og:image" content="https://web.get-nlc.tech/preview.png">
+  <meta property="og:image" content="https://nlc.amne.dev/preview.png">
 
   <!-- Twitter -->
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:url" content="https://web.get-nlc.tech/getting-started.html">
+  <meta name="twitter:url" content="https://nlc.amne.dev/getting-started.html">
   <meta name="twitter:title" content="Getting Started &amp; Download Guide — Ny-Luna Core">
   <meta name="twitter:description" content="Step-by-step installation instructions for Ny-Luna Core on Windows and Linux.">
-  <meta name="twitter:image" content="https://web.get-nlc.tech/preview.png">
+  <meta name="twitter:image" content="https://nlc.amne.dev/preview.png">
 
   <link rel="icon" type="image/png" href="logo.png">
   <link rel="apple-touch-icon" href="logo.png">
@@ -35,7 +35,7 @@
       "@type": "HowTo",
       "name": "How to Install and Set Up Ny-Luna Core Minecraft Launcher",
       "description": "Step-by-step instructions to download, install, and run Ny-Luna Core on Windows and Linux.",
-      "image": "https://web.get-nlc.tech/preview.png",
+      "image": "https://nlc.amne.dev/preview.png",
       "step": [
         {
           "@type": "HowToStep",
@@ -119,7 +119,7 @@
 
                 <h3 id="linux-universal" style="font-size: 1.15rem; color: #FFFFFF; margin: 20px 0 10px;">1. Universal Quick Install (All Distros)</h3>
                 <p>Run this command to install dependencies, download the latest AppImage to <code>/opt/new-launcher</code>, and add a desktop shortcut and the <code>nlc</code> command.</p>
-                <pre><code>curl -fsSL https://raw.githubusercontent.com/Amne-Dev/NLC/main/launcher/packaging/linux/install.sh | bash</code></pre>
+                <pre><code>curl -fsSL https://raw.githubusercontent.com/Amne-Dev/NLC/main/packaging/linux/install.sh | bash</code></pre>
 
                 <h3 id="linux-arch" style="font-size: 1.15rem; color: #FFFFFF; margin: 28px 0 10px;">2. Arch Linux, Manjaro & EndeavourOS (PKGBUILD)</h3>
                 <p>To compile and install the native Slint UI package directly using Arch's package manager:</p>
@@ -232,7 +232,31 @@ cd NLC</code></pre>
 
             <section id="first-run">
                 <h2>First Run</h2>
-                <p>When you first run Ny-Luna, create a profile (Microsoft, Ely.by, or Offline) and select an installation. Configure RAM and Java arguments in Settings if needed.</p>
+                <ol>
+                    <li>Choose a launcher layout. <strong>Server Mode</strong> puts a saved multiplayer server on the home screen. <strong>Classic Mode</strong> gives you an installation selector and a Play button. Change the layout later under <strong>Settings → General → Launch Interface</strong>.</li>
+                    <li>Add a Microsoft or Ely.by account, or create an offline profile. For a server that requires a verified Minecraft account, use an account accepted by that server.</li>
+                    <li>Open <strong>Installations</strong> and select or create an installation. Choose the Minecraft version and mod loader required by your server or modpack. Launch from this page for a normal Minecraft session without a saved server target.</li>
+                </ol>
+            </section>
+
+            <section id="first-server">
+                <h2>Add your first server</h2>
+                <ol>
+                    <li>In Server Mode, open the server list with the chevron or scroll up over the home panorama. Choose <strong>Add Server</strong>.</li>
+                    <li>Choose an installation, then enter the server address. Use <code>host:port</code> for a custom port or <code>[IPv6]:port</code> for an IPv6 address with a custom port.</li>
+                    <li>Use <strong>Test connection</strong> to check the server status. Some servers block status requests, so a timeout alone does not establish that the address is wrong.</li>
+                    <li>Enter a display name, review the installation and address, and save. Open the saved server card to launch with that installation.</li>
+                </ol>
+                <p>If a card shows <strong>Repair</strong>, reopen setup and confirm the installation still exists and the address is valid. Removing a saved server leaves its installation and game files in place.</p>
+            </section>
+
+            <section id="launch-troubleshooting">
+                <h2>When a launch fails</h2>
+                <ul>
+                    <li><strong>Only one server fails.</strong> Check the address and port, then compare the selected Minecraft version and mods with the server requirements. Try opening the same installation from Installations to isolate a connection issue.</li>
+                    <li><strong>The installation fails to open.</strong> Try a separate vanilla installation of the same Minecraft version. If it works, investigate the modded installation first. Keep the original installation and worlds while testing.</li>
+                    <li><strong>You need help.</strong> Include your launcher version, operating system, Minecraft version, mod loader, and whether the issue reproduces in vanilla. Use the <a href="faq.html">FAQ</a> to locate crash logs and remove tokens, email addresses, and private server addresses before sharing them on the <a href="support.html">support page</a>.</li>
+                </ul>
             </section>
         </main>
 
@@ -262,6 +286,8 @@ cd NLC</code></pre>
                 <li><a href="#build-from-source">Build From Source</a></li>
                 <li><a href="#checksums-verification">Checksums & Verification</a></li>
                 <li><a href="#first-run">First Run</a></li>
+                <li><a href="#first-server">Add a server</a></li>
+                <li><a href="#launch-troubleshooting">Launch troubleshooting</a></li>
             </ol>
         </aside>
     </div>

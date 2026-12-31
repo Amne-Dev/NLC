@@ -359,6 +359,7 @@ ${cleanContent}
 
     // Fetch releases from GitHub API
     async function fetchReleases() {
+        const bundledNotes = document.getElementById('bundled-release-notes');
         if (statusEl) {
             statusEl.innerHTML = `
                 <div class="changelog-state-card">
@@ -384,6 +385,7 @@ ${cleanContent}
 
             if (!Array.isArray(data) || data.length === 0) {
                 allReleases = [];
+                if (bundledNotes) bundledNotes.hidden = false;
                 listEl.innerHTML = `
                     <div class="changelog-state-card">
                         <div class="state-icon"><i class="ri-inbox-line"></i></div>
@@ -396,8 +398,10 @@ ${cleanContent}
 
             allReleases = data;
             renderList();
+            if (bundledNotes) bundledNotes.hidden = true;
         } catch (err) {
             console.error('Failed to fetch releases:', err);
+            if (bundledNotes && !allReleases.length) bundledNotes.hidden = false;
             if (statusEl) {
                 statusEl.innerHTML = `
                     <div class="changelog-state-card">
