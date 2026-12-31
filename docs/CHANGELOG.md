@@ -206,7 +206,7 @@ All notable changes to this project will be documented in this file.
 - **Cross-Platform Secret Vault**:
   - Secure AES-256-GCM encrypted vault fallback with PBKDF2 key derivation for Linux environments where Windows DPAPI is unavailable.
 - **Website Markdown & Interactive Changelog**:
-  - Dynamic GitHub Flavored Markdown (GFM) parsing on [`web/changelog.html`](https://web.get-nlc.tech/changelog.html) with DOMPurify sanitization and offline fallback rendering.
+  - Dynamic GitHub Flavored Markdown (GFM) parsing on [`web/changelog.html`](https://nlc.amne.dev/changelog.html) with DOMPurify sanitization and offline fallback rendering.
   - Native support for GitHub alert callouts (`> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]`).
   - Automatic autolinking for issue/PR references (`#123`) and contributor handles (`@user`).
   - Search filter bar, release type chips (`All`, `Stable`, `Pre-release`), and downloadable asset cards with live download counts and file sizes.
