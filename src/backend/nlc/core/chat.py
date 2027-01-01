@@ -90,7 +90,7 @@ def modrinth(value, with_icon=False, with_releases=False):
     def fetch(path):
         r = requests.get(
             "https://api.modrinth.com/v2/" + path,
-            headers={"User-Agent": "Amne-Dev/NLC social (web.get-nlc.tech)"},
+            headers={"User-Agent": "Amne-Dev/NLC social (nlc.amne.dev)"},
             allow_redirects=False,
             timeout=12,
         )
@@ -828,7 +828,7 @@ class Chat:
             def lookup(endpoint):
                 response = requests.get(
                     "https://api.modrinth.com/v2/" + endpoint,
-                    headers={"User-Agent": "Amne-Dev/NLC social (web.get-nlc.tech)"},
+                    headers={"User-Agent": "Amne-Dev/NLC social (nlc.amne.dev)"},
                     timeout=12,
                     allow_redirects=False,
                 )

@@ -773,6 +773,30 @@ export component MainWindow inherits Window {
 
     callback create-matching-installation(string);
 
+    in-out property <bool> skip-curseforge-notice: false;
+    private property <bool> browsing-curseforge: false;
+    callback open-curseforge-file(string, string);
+
+    function reset-catalog(curseforge: bool) {
+        root.browsing-curseforge = curseforge;
+        root.modrinth-projects = [];
+        root.modrinth-details-id = "";
+        root.versions-pending = "";
+        root.modrinth-view-mode = "browse";
+        root.modrinth-status-text = "";
+        root.modrinth-selected-sort = "Relevance";
+        root.modrinth-has-more = false;
+    }
+
+    function enter-curseforge-catalog() {
+        root.reset-catalog(true);
+        root.current-modrinth-mode = "mod";
+        root.modrinth-is-loading = true;
+        root.current-tab = "CurseForge";
+        root.modrinth-search(root.modrinth-search-query, root.current-modrinth-mode, root.modrinth-selected-loader, root.modrinth-selected-version, root.modrinth-selected-sort);
+        root.tab-changed("CurseForge");
+    }
+
     callback import-curseforge-modpack(string, string);
 
     callback browse-curseforge-zip();
@@ -885,6 +909,19 @@ export component MainWindow inherits Window {
 
                 select-tab(tab) => {
 
+                    if tab == "CurseForge" {
+                        if root.skip-curseforge-notice {
+                            root.enter-curseforge-catalog();
+                        } else {
+                            root.current-tab = "CurseForgeNotice";
+                        }
+                        return;
+                    }
+
+                    if (tab == "Mods" || tab == "Modrinth") && root.browsing-curseforge {
+                        root.reset-catalog(false);
+                        root.modrinth-is-loading = false;
+                    }
                     root.current-tab = tab;
 
                     if (tab != "Mods" && tab != "Modrinth" && tab != "Addons" && tab != "Settings") {
@@ -924,7 +961,16 @@ export component MainWindow inherits Window {
 
                 }
 
+                select-curseforge-mode(mode) => {
+                    root.current-modrinth-mode = mode;
+                    root.modrinth-view-mode = "browse";
+                    root.modrinth-is-loading = true;
+                    root.modrinth-projects = [];
+                    root.modrinth-search(root.modrinth-search-query, mode, root.modrinth-selected-loader, root.modrinth-selected-version, root.modrinth-selected-sort);
+                }
+
                 select-modrinth(mode) => {
+                    if root.browsing-curseforge { root.reset-catalog(false); }
 
                     if root.current-modrinth-mode != mode {root.modrinth-projects = [];}
                     root.current-modrinth-mode = mode;
@@ -1137,7 +1183,7 @@ export component MainWindow inherits Window {
 
 
 
-                        if root.current-tab == "Modpacks": ModpacksScreen {
+                        if root.current-tab == "Modpacks" || root.current-tab == "CurseForgeNotice": ModpacksScreen {
 
                             width: parent.width;
 
@@ -1213,6 +1259,15 @@ export component MainWindow inherits Window {
 
                             create-matching-installation(pack-id) => { root.create-matching-installation(pack-id); }
 
+                            skip-curseforge-notice: root.skip-curseforge-notice;
+                            curseforge-sidebar-entry: root.current-tab == "CurseForgeNotice";
+                            leave-curseforge => { root.current-tab = "Modpacks"; }
+                            enter-curseforge => { root.enter-curseforge-catalog(); }
+                            dismiss-curseforge-notice => {
+                                root.skip-curseforge-notice = true;
+                                root.setting-changed("skip_curseforge_notice", true);
+                            }
+
                             confirm-import(zip, key) => { root.import-curseforge-modpack(zip, key); }
 
                             browse-curseforge-zip => { root.browse-curseforge-zip(); }
@@ -1222,11 +1277,14 @@ export component MainWindow inherits Window {
 
 
 
-                        if root.current-tab == "Mods" || root.current-tab == "Modrinth": ModrinthScreen {
+                        if root.current-tab == "Mods" || root.current-tab == "Modrinth" || root.current-tab == "CurseForge": ModrinthScreen {
 
                             width: parent.width;
 
                             height: parent.height;
+
+                            curseforge: root.current-tab == "CurseForge";
+                            open-provider-file(id, file) => { root.open-curseforge-file(id, file); }
 
                             current-mode <=> root.current-modrinth-mode;
 

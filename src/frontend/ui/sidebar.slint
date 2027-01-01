@@ -175,6 +175,7 @@ export component Sidebar {
 
     callback select-tab(string);
     callback select-modrinth(string);
+    callback select-curseforge-mode(string);
     callback select-settings-cat(string);
     callback select-addons-source(string);
     callback set-sidebar-mode(string);
@@ -342,6 +343,29 @@ export component Sidebar {
                                 root.select-modrinth("shader");
                             }
                         }
+                    }
+                }
+
+                NavItem {
+                    text: "CurseForge";
+                    icon: @image-url("../../../icons/2x/enchanting_table_side.png");
+                    is-active: root.current-tab == "CurseForge" || root.current-tab == "CurseForgeNotice";
+                    is-expanded: root.current-tab == "CurseForge";
+                    clicked => { root.select-tab("CurseForge"); }
+                }
+
+                if root.current-tab == "CurseForge": VerticalLayout {
+                    spacing: 2px;
+
+                    for kind[i] in ["mod", "resourcepack", "modpack", "shader"]: NavItem {
+                        text: i == 0 ? "Mods" : i == 1 ? "Resource Packs" : i == 2 ? "Modpacks" : "Shaders";
+                        icon: i == 0 ? @image-url("../../../icons/2x/comparator_on.png")
+                            : i == 1 ? @image-url("../../../icons/2x/painting.png")
+                            : i == 2 ? @image-url("../../../icons/2x/shulker_box.png")
+                            : @image-url("../../../icons/2x/glowstone.png");
+                        is-child: true;
+                        is-active: root.current-modrinth-mode == kind;
+                        clicked => { root.select-curseforge-mode(kind); }
                     }
                 }
 

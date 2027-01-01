@@ -1814,9 +1814,21 @@ def _cache_modrinth_icons(hits: List[Dict[str, Any]]) -> None:
         list(ex.map(_fetch_one, hits))
 
 
+def handle_curseforge_catalog(payload: Dict[str, Any]) -> Dict[str, Any]:
+    from nlc.net.curseforge import catalog_request
+
+    return catalog_request(get_session(), payload)
+
+
 def handle_modrinth_search(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
     query = payload.get("query", "")
-    project_type = payload.get("project_type", "mod")
+    project_type = payload.get("project_type") or "mod"
+    if project_type.startswith("curseforge:"):
+        from nlc.net.curseforge import search_projects
+
+        hits = search_projects(get_session(), payload, project_type.removeprefix("curseforge:"))
+        _cache_modrinth_icons(hits)
+        return hits
     loader = payload.get("loader")
     version = payload.get("version")
     sort = payload.get("sort") or payload.get("index")
@@ -1854,6 +1866,10 @@ def handle_modrinth_project_details(payload: Dict[str, Any]) -> Dict[str, Any]:
     project_id = str(payload.get("project_id") or payload.get("id") or payload.get("slug") or "").strip()
     if not project_id:
         return {"status": "error", "msg": "Missing project_id or slug"}
+    if project_id.startswith("cf-"):
+        from nlc.net.curseforge import project_details
+
+        return project_details(get_session(), project_id, include_files=payload.get("include_files", False))
 
     cache_dir = get_cache_dir(get_config_dir()) / "projects"
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -6827,6 +6843,7 @@ ACTION_HANDLERS = {
 
     # Modrinth Discovery & Installation
     "modrinth_search": handle_modrinth_search,
+    "curseforge_catalog": handle_curseforge_catalog,
     "modrinth_project_details": handle_modrinth_project_details,
     "modrinth_install_artifact": handle_modrinth_install_artifact,
     "download_cancel": handle_download_cancel,

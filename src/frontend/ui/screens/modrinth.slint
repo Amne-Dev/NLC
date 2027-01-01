@@ -159,6 +159,7 @@ component ModrinthCombobox {
 // -----------------------------------------------------------------------------
 component ModrinthCard {
     in-out property <ModrinthProjectData> data;
+    in property <bool> curseforge: false;
     in-out property <string> destination: "None";
     in-out property <string> current-mode: "mod";
     in-out property <string> selected-loader: "All";
@@ -436,11 +437,11 @@ component ModrinthCard {
                 }
 
                 if root.data.install-status != "installing" && root.data.install-status != "installed": PixelButton {
-                    text: !root.can-install ? "Select Destination" :
+                    text: root.curseforge ? "Open on CurseForge" : !root.can-install ? "Select Destination" :
                           (root.data.project-type == "modpack" ? "Install Pack" : "Install");
-                    primary: root.can-install;
+                    primary: root.curseforge || root.can-install;
                     clicked => {
-                        if (!root.can-install) {
+                        if (!root.curseforge && !root.can-install) {
                             root.select-destination-requested();
                         } else {
                             root.install();
@@ -711,6 +712,8 @@ component ModloaderPickerModal inherits Rectangle {
 // Component: ModrinthScreen (Browse View + Full Project Details View)
 // -----------------------------------------------------------------------------
 export component ModrinthScreen {
+    in property <bool> curseforge: false;
+    callback open-provider-file(string, string);
     in-out property <string> current-mode: "mod"; // "mod", "resourcepack", "modpack", "shader"
     in-out property <bool> share-resource-packs: true;
     in-out property <bool> share-shader-packs: true;
@@ -732,7 +735,7 @@ export component ModrinthScreen {
     in-out property <[string]> destination-options: ["None"];
     in-out property <[string]> available-versions: ["All", "26.3", "26.2", "26.1", "1.21.4", "1.21.3", "1.21.1", "1.20.4", "1.20.1", "1.19.4", "1.18.2", "1.16.5", "1.12.2", "1.8.9"];
     in-out property <[string]> available-loaders: ["All", "fabric", "forge", "neoforge", "quilt"];
-    in-out property <[string]> sort-options: ["Relevance", "Downloads", "Follows", "Newest", "Updated"];
+    in-out property <[string]> sort-options: root.curseforge ? ["Relevance", "Downloads", "Updated"] : ["Relevance", "Downloads", "Follows", "Newest", "Updated"];
 
     // Modal state for Destination Picker
     in-out property <bool> destination-modal-open: false;
@@ -819,7 +822,7 @@ export component ModrinthScreen {
                     spacing: 12px;
 
                     // 1. Destination Selector (only required when installing mods)
-                    if root.current-mode == "mod" || (root.current-mode == "resourcepack" && !root.share-resource-packs) || (root.current-mode == "shader" && !root.share-shader-packs): HorizontalLayout {
+                    if !root.curseforge && (root.current-mode == "mod" || (root.current-mode == "resourcepack" && !root.share-resource-packs) || (root.current-mode == "shader" && !root.share-shader-packs)): HorizontalLayout {
                         horizontal-stretch: 0;
                         spacing: 8px;
                         alignment: start;
@@ -914,6 +917,7 @@ export component ModrinthScreen {
 
                     for proj in root.projects: ModrinthCard {
                         data: proj;
+                        curseforge: root.curseforge;
                         destination: root.selected-destination;
                         current-mode: root.current-mode;
                         selected-loader: root.selected-loader;
@@ -932,7 +936,9 @@ export component ModrinthScreen {
                             root.destination-modal-open = true;
                         }
                         install => {
-                            if (proj.project-type == "modpack" && proj.has-multiple-loaders && (root.selected-loader == "All" || root.selected-loader == "all" || root.selected-loader == "")) {
+                            if root.curseforge {
+                                root.open-provider-file(proj.id, "");
+                            } else if (proj.project-type == "modpack" && proj.has-multiple-loaders && (root.selected-loader == "All" || root.selected-loader == "all" || root.selected-loader == "")) {
                                 root.pending-loader-project-id = proj.id;
                                 root.pending-loader-project-type = proj.project-type;
                                 root.pending-loader-pack-name = proj.title;
@@ -1200,12 +1206,14 @@ export component ModrinthScreen {
                     }
 
                     if root.details-install-status != "installing" && root.details-install-status != "installed": PixelButton {
-                        text: ((root.details-project-type == "mod" || (root.details-project-type == "resourcepack" && !root.share-resource-packs) || (root.details-project-type == "shader" && !root.share-shader-packs)) && (root.selected-destination == "None" || root.selected-destination == "Global (.minecraft)" || root.selected-destination == "Global" || root.selected-destination == "")) ? "Select Destination" :
+                        text: root.curseforge ? "Open on CurseForge" : ((root.details-project-type == "mod" || (root.details-project-type == "resourcepack" && !root.share-resource-packs) || (root.details-project-type == "shader" && !root.share-shader-packs)) && (root.selected-destination == "None" || root.selected-destination == "Global (.minecraft)" || root.selected-destination == "Global" || root.selected-destination == "")) ? "Select Destination" :
                               (root.details-project-type == "modpack" ? "Install Latest Pack" : "Install Latest");
                         primary: (!(root.details-project-type == "mod" || (root.details-project-type == "resourcepack" && !root.share-resource-packs) || (root.details-project-type == "shader" && !root.share-shader-packs))) || (root.selected-destination != "None" && root.selected-destination != "Global (.minecraft)" && root.selected-destination != "Global" && root.selected-destination != "");
                         custom-font-size: 12px;
                         clicked => {
-                            if ((root.details-project-type == "mod" || (root.details-project-type == "resourcepack" && !root.share-resource-packs) || (root.details-project-type == "shader" && !root.share-shader-packs)) && (root.selected-destination == "None" || root.selected-destination == "Global (.minecraft)" || root.selected-destination == "Global" || root.selected-destination == "")) {
+                            if root.curseforge {
+                                root.open-provider-file(root.details-project-id, "");
+                            } else if ((root.details-project-type == "mod" || (root.details-project-type == "resourcepack" && !root.share-resource-packs) || (root.details-project-type == "shader" && !root.share-shader-packs)) && (root.selected-destination == "None" || root.selected-destination == "Global (.minecraft)" || root.selected-destination == "Global" || root.selected-destination == "")) {
                                 root.pending-install-project-id = root.details-project-id;
                                 root.pending-install-project-title = root.details-title;
                                 root.pending-install-project-type = root.details-project-type;
@@ -1553,7 +1561,7 @@ export component ModrinthScreen {
                             }
 
                             Text {
-                                text: "Click below to query Modrinth for all compatible version files and loaders.";
+                                text: root.curseforge ? "Load file versions and supported loaders from CurseForge." : "Click below to query Modrinth for all compatible version files and loaders.";
                                 color: Theme.text-secondary;
                                 font-family: Theme.font-family;
                                 font-size: 10px;
@@ -1641,7 +1649,7 @@ export component ModrinthScreen {
                                     HorizontalLayout {
                                         alignment: end;
 
-                                        if Social.connected && root.details-project-type!="shader": PixelButton {
+                                        if !root.curseforge && Social.connected && root.details-project-type!="shader": PixelButton {
                                             text:"Share";custom-height:24px;custom-font-size:10px;
                                             clicked=>{Social.share("card","https://modrinth.com/"+root.details-project-type+"/"+root.details-project-id+"/version/"+ver.id);}
                                         }
@@ -1665,11 +1673,13 @@ export component ModrinthScreen {
                                         }
 
                                         if ver.install-status != "installed": PixelButton {
-                                            text: ((root.details-project-type == "mod" || (root.details-project-type == "resourcepack" && !root.share-resource-packs) || (root.details-project-type == "shader" && !root.share-shader-packs)) && (root.selected-destination == "None" || root.selected-destination == "Global (.minecraft)" || root.selected-destination == "Global" || root.selected-destination == "")) ? "Select Destination" : "Install";
+                                            text: root.curseforge ? "Open on CurseForge" : ((root.details-project-type == "mod" || (root.details-project-type == "resourcepack" && !root.share-resource-packs) || (root.details-project-type == "shader" && !root.share-shader-packs)) && (root.selected-destination == "None" || root.selected-destination == "Global (.minecraft)" || root.selected-destination == "Global" || root.selected-destination == "")) ? "Select Destination" : "Install";
                                             primary: (!(root.details-project-type == "mod" || (root.details-project-type == "resourcepack" && !root.share-resource-packs) || (root.details-project-type == "shader" && !root.share-shader-packs))) || (root.selected-destination != "None" && root.selected-destination != "Global (.minecraft)" && root.selected-destination != "Global" && root.selected-destination != "");
                                             custom-font-size: 9px;
                                             clicked => {
-                                                if ((root.details-project-type == "mod" || (root.details-project-type == "resourcepack" && !root.share-resource-packs) || (root.details-project-type == "shader" && !root.share-shader-packs)) && (root.selected-destination == "None" || root.selected-destination == "Global (.minecraft)" || root.selected-destination == "Global" || root.selected-destination == "")) {
+                                                if root.curseforge {
+                                                    root.open-provider-file(root.details-project-id, ver.id);
+                                                } else if ((root.details-project-type == "mod" || (root.details-project-type == "resourcepack" && !root.share-resource-packs) || (root.details-project-type == "shader" && !root.share-shader-packs)) && (root.selected-destination == "None" || root.selected-destination == "Global (.minecraft)" || root.selected-destination == "Global" || root.selected-destination == "")) {
                                                     root.pending-install-project-id = root.details-project-id;
                                                     root.pending-install-project-title = root.details-title;
                                                     root.pending-install-project-type = root.details-project-type;

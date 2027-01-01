@@ -140,7 +140,7 @@ thread_local! {
 const PAGES: [&str; 3] = ["Locker", "Screenshots", "Mods"];
 
 fn selected(page: &str, tab: &str) -> bool {
-    page == tab || (page == "Mods" && tab == "Modrinth")
+    page == tab || (page == "Mods" && matches!(tab, "Modrinth" | "CurseForge"))
 }
 
 pub fn locker_released(w: &MainWindow) -> bool {

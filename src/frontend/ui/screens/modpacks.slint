@@ -1,6 +1,6 @@
 import { Theme } from "../theme.slint";
 import { PixelCloseIcon } from "../components.slint";
-import { PixelButton, ActiveToggle, SearchInput, ExpandableCardIconButton } from "../components.slint";
+import { PixelButton, PixelCheckbox, ActiveToggle, SearchInput, ExpandableCardIconButton } from "../components.slint";
 import { ModpackTutorialModal } from "modpack_tutorial.slint";
 
 export struct ModpackData {
@@ -952,6 +952,36 @@ export component ModpacksScreen {
 
     // Import CurseForge Modal State
     in-out property <bool> import-modal-open: false;
+    in property <bool> skip-curseforge-notice: false;
+    private property <bool> curseforge-notice-open: false;
+    in property <bool> curseforge-sidebar-entry: false;
+    callback leave-curseforge();
+    callback enter-curseforge();
+
+    init => { root.update-curseforge-entry(); }
+    changed curseforge-sidebar-entry => { root.update-curseforge-entry(); }
+
+    function update-curseforge-entry() {
+        if root.curseforge-sidebar-entry {
+            root.remember-curseforge-notice = false;
+            root.curseforge-notice-open = true;
+        } else {
+            root.curseforge-notice-open = false;
+        }
+    }
+
+    private property <bool> remember-curseforge-notice: false;
+    callback dismiss-curseforge-notice();
+
+    function open-curseforge-import() {
+        if root.skip-curseforge-notice {
+            root.import-modal-open = true;
+            root.import-curseforge();
+        } else {
+            root.remember-curseforge-notice = false;
+            root.curseforge-notice-open = true;
+        }
+    }
     in-out property <string> import-zip-path: "";
     in-out property <string> import-api-key: "";
 
@@ -1025,8 +1055,7 @@ export component ModpacksScreen {
                             text: "Import CurseForge Pack";
                             custom-font-size: 11px;
                             clicked => {
-                                root.import-modal-open = true;
-                                root.import-curseforge();
+                                root.open-curseforge-import();
                             }
                         }
 
@@ -1059,8 +1088,7 @@ export component ModpacksScreen {
                         text: "Import Pack";
                         custom-font-size: 11px;
                         clicked => {
-                            root.import-modal-open = true;
-                            root.import-curseforge();
+                            root.open-curseforge-import();
                         }
                     }
 
@@ -2074,6 +2102,76 @@ export component ModpacksScreen {
         // ==========================================
         // MODAL 2: IMPORT CURSEFORGE PACK MODAL
         // ==========================================
+        if root.curseforge-notice-open: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: #00000080;
+            TouchArea {}
+
+            Rectangle {
+                width: min(520px, parent.width - 24px);
+                height: notice-content.preferred-height;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: Theme.card-bg;
+                border-width: 1px;
+                border-color: Theme.border;
+
+                notice-content := VerticalLayout {
+                    padding: 20px;
+                    spacing: 14px;
+
+                    Text {
+                        text: "Please consider before downloading from CurseForge";
+                        wrap: word-wrap;
+                        color: Theme.text-primary;
+                        font-family: Theme.font-family;
+                        font-size: 14px;
+                        font-weight: 700;
+                    }
+
+                    Text {
+                        text: "CurseForge is owned by Overwolf, an Israeli company. We encourage users to boycott CurseForge in support of Palestinians. We included CurseForge because users requested it, and we recommend using Modrinth.";
+                        wrap: word-wrap;
+                        color: Theme.text-secondary;
+                        font-family: Theme.font-family;
+                        font-size: 12px;
+                    }
+
+                    PixelCheckbox {
+                        label: "Do not show again";
+                        checked <=> root.remember-curseforge-notice;
+                    }
+
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+                        PixelButton {
+                            text: "Cancel";
+                            clicked => {
+                                root.curseforge-notice-open = false;
+                                if root.curseforge-sidebar-entry { root.leave-curseforge(); }
+                            }
+                        }
+                        PixelButton {
+                            text: "Continue";
+                            primary: true;
+                            clicked => {
+                                root.curseforge-notice-open = false;
+                                if root.remember-curseforge-notice { root.dismiss-curseforge-notice(); }
+                                if root.curseforge-sidebar-entry {
+                                    root.enter-curseforge();
+                                } else {
+                                    root.import-modal-open = true;
+                                    root.import-curseforge();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if root.import-modal-open: Rectangle {
             x: 0px;
             y: 0px;
@@ -2239,8 +2337,7 @@ export component ModpacksScreen {
             }
             import-now => {
                 root.tutorial-open = false;
-                root.import-modal-open = true;
-                root.import-curseforge();
+                root.open-curseforge-import();
             }
         }
         // ========================================================

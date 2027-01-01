@@ -993,6 +993,9 @@ pub fn detect_system_ram() -> (i32, String) {
 }
 
 fn sync_settings_to_ui(cfg: &ipc::LauncherConfig, win: &MainWindow) {
+    win.set_skip_curseforge_notice(
+        cfg.extra.get("skip_curseforge_notice").and_then(|value| value.as_bool()).unwrap_or(false),
+    );
     if let Some(ref ver) = cfg.version {
         win.set_selected_version(ver.clone().into());
     }
@@ -5481,6 +5484,39 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     });
 
+    let catalog_window = main_window.as_weak();
+    let catalog_agent = agent_client.clone();
+    let catalog_runtime = rt.clone();
+    main_window.on_open_curseforge_file(move |project_id, file_id| {
+        if !project_id.starts_with("cf-") || !file_id.bytes().all(|byte| byte.is_ascii_digit()) {
+            return;
+        }
+        let window = catalog_window.clone();
+        let agent = catalog_agent.clone();
+        let project_id = project_id.to_string();
+        let file_id = file_id.to_string();
+        catalog_runtime.spawn(async move {
+            if let Some(agent) = agent {
+                if let Ok(details) = agent.get_modrinth_project(&project_id).await {
+                    if let Some(project_url) = details["website_url"].as_str() {
+                        if project_url.starts_with("https://www.curseforge.com/minecraft/") {
+                            let url = if file_id.is_empty() {
+                                project_url.to_owned()
+                            } else {
+                                format!("{project_url}/files/{file_id}")
+                            };
+                            let _ = agent.open_url(&url).await;
+                            return;
+                        }
+                    }
+                }
+            }
+            let _ = window.upgrade_in_event_loop(|w| {
+                push_toast(&w, "curseforge-open", "CurseForge", "Could not open this project. Try again.", "failed");
+            });
+        });
+    });
+
     let win_weak_browse_zip = main_window.as_weak();
     let rt_browse_zip = rt.clone();
     main_window.on_browse_curseforge_zip(move || {
@@ -7108,7 +7144,11 @@ fn apply_mod_filter(
         let epoch = search_epoch.clone();
         let generation = epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         let q = query.to_string();
-        let m = mode.to_string();
+        let m = if win_weak_mr_search.upgrade().is_some_and(|w| w.get_current_tab() == "CurseForge") {
+            format!("curseforge:{mode}")
+        } else {
+            mode.to_string()
+        };
         let l = loader.to_string();
         let v = version.to_string();
         let s = sort.to_string();
@@ -7348,6 +7388,8 @@ fn apply_mod_filter(
 
                 if let Ok(details) = agent.get_modrinth_project(&p_id).await {
                     let title = details.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let author = details.get("author").and_then(|v| v.as_str()).map(str::to_owned);
+                    let current_project = p_id.clone();
                     let desc = details.get("description").and_then(|v| v.as_str()).unwrap_or("").to_string();
                     let body = details.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
                     let dls = details.get("downloads").and_then(|v| v.as_u64()).map(format_count).unwrap_or_else(|| "0".to_string());
@@ -7372,6 +7414,8 @@ fn apply_mod_filter(
 
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(w) = win_weak.upgrade() {
+                            if w.get_modrinth_details_id().as_str() != current_project { return; }
+                            if let Some(author) = author { w.set_modrinth_details_author(author.into()); }
                             w.set_modrinth_details_title(title.into());
                             w.set_modrinth_details_desc(desc.into());
                             w.set_modrinth_details_body(body.into());
@@ -7430,7 +7474,13 @@ fn apply_mod_filter(
         }
         rt_mr_ver.spawn(async move {
             if let Some(ref agent) = agent {
-                if let Ok(details) = agent.get_modrinth_project(&p_id).await {
+                let result = if p_id.starts_with("cf-") {
+                    agent.call::<serde_json::Value>("modrinth_project_details",
+                        serde_json::json!({"project_id": p_id, "include_files": true})).await
+                } else {
+                    agent.get_modrinth_project(&p_id).await
+                };
+                if let Ok(details) = result {
                     let versions: Vec<ModrinthVersionData> = details.get("versions").and_then(|v| v.as_array())
                         .map(|arr| arr.iter().take(40).map(map_modrinth_version).collect::<Vec<_>>())
                         .unwrap_or_default();
@@ -7446,7 +7496,7 @@ fn apply_mod_filter(
                     let _ = win_weak.upgrade_in_event_loop(move |w| {
                         if w.get_versions_pending().as_str()==p_id.as_str() {
                             w.set_versions_pending("".into());
-                            push_toast(&w,"versions","Modrinth","Could not load versions. Try again.","failed");
+                            push_toast(&w,"versions",if p_id.starts_with("cf-") { "CurseForge" } else { "Modrinth" },"Could not load versions. Try again.","failed");
                         }
                     });
                 }
